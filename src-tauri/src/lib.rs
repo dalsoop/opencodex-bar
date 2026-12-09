@@ -22,6 +22,37 @@ struct SharedState {
 
 type AppState = Arc<Mutex<SharedState>>;
 
+fn resolve_lang(pref: &str) -> &'static str {
+    match pref.trim().to_ascii_lowercase().as_str() {
+        "ko" => "ko",
+        "en" => "en",
+        _ => {
+            for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+                if let Ok(val) = std::env::var(key) {
+                    if val.to_ascii_lowercase().starts_with("ko") {
+                        return "ko";
+                    }
+                    if !val.trim().is_empty() && val != "C" && val != "POSIX" {
+                        return "en";
+                    }
+                }
+            }
+            "en"
+        }
+    }
+}
+
+fn build_tray_menu(app: &AppHandle, lang: &str) -> tauri::Result<Menu<tauri::Wry>> {
+    let (open_lbl, refresh_lbl, quit_lbl) = match lang {
+        "ko" => ("OpenCodex Bar 열기", "지금 새로고침", "종료"),
+        _ => ("Open OpenCodex Bar", "Refresh now", "Quit"),
+    };
+    let open_item = MenuItem::with_id(app, "open", open_lbl, true, None::<&str>)?;
+    let refresh_item = MenuItem::with_id(app, "refresh", refresh_lbl, true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", quit_lbl, true, None::<&str>)?;
+    Menu::with_items(app, &[&open_item, &refresh_item, &quit_item])
+}
+
 fn brand_rgb(pid: &str) -> (u8, u8, u8) {
     match pid {
         "google-antigravity" => (66, 133, 244),
@@ -114,7 +145,7 @@ async fn switch_account(
         }
         (guard.config.clone(), guard.creds.clone())
     };
-    let creds = creds.ok_or_else(|| "인증 키가 없습니다.".to_string())?;
+    let creds = creds.ok_or_else(|| "err:no_auth_key".to_string())?;
     switch_hub_account(&cfg, &creds, &provider, &id_suffix).await?;
     Ok(refresh_inner(&app, &state).await)
 }
@@ -130,6 +161,11 @@ async fn update_config(
         let mut guard = state.lock().await;
         guard.config = config.clone();
         guard.creds = resolve_creds(&config);
+    }
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        if let Ok(menu) = build_tray_menu(&app, resolve_lang(&config.language)) {
+            let _ = tray.set_menu(Some(menu));
+        }
     }
     Ok(refresh_inner(&app, &state).await)
 }
@@ -216,10 +252,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-            let open_item = MenuItem::with_id(app, "open", "OpenCodex Bar 열기", true, None::<&str>)?;
-            let refresh_item = MenuItem::with_id(app, "refresh", "지금 새로고침", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_item, &refresh_item, &quit_item])?;
+            let menu = build_tray_menu(app.handle(), resolve_lang(&cfg.language))?;
 
             let init_slots: Vec<BarSlot> = cfg
                 .pinned

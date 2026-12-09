@@ -1,6 +1,7 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const { openUrl } = window.__TAURI__.opener;
+const { t, setLocale, getLocale, translateBackendError } = window.I18N;
 
 const PROVIDERS = [
   { id: "google-antigravity", name: "Antigravity", color: "#4285F4" },
@@ -38,26 +39,26 @@ function fmtReset(ms) {
   if (!ms) return "";
   const ts = ms > 100_000_000_000 ? ms : ms * 1000;
   const diff = Math.floor((ts - Date.now()) / 1000);
-  if (diff <= 0) return "곧 리셋";
+  if (diff <= 0) return t("time.soon");
   const d = Math.floor(diff / 86400);
   const h = Math.floor((diff % 86400) / 3600);
   const m = Math.floor((diff % 3600) / 60);
-  if (d > 0) return `${d}일 ${h}시간`;
-  if (h > 0) return `${h}시간 ${m}분`;
-  return `${m}분`;
+  if (d > 0) return t("time.dh", { d, h });
+  if (h > 0) return t("time.hm", { h, m });
+  return t("time.m", { m });
 }
 
 function primaryWindow(q) {
   if (!q) return { rem: null, resetAt: null, label: "", usedFirstCw: false };
   const toRem = (u) => Math.max(0, Math.min(100, Math.round(100 - Number(u))));
-  if (q.fiveHourPercent != null) return { rem: toRem(q.fiveHourPercent), resetAt: q.fiveHourResetAt, label: "5h", usedFirstCw: false };
-  if (q.weeklyPercent != null) return { rem: toRem(q.weeklyPercent), resetAt: q.weeklyResetAt, label: "주간", usedFirstCw: false };
-  if (q.monthlyPercent != null) return { rem: toRem(q.monthlyPercent), resetAt: q.monthlyResetAt, label: "월간", usedFirstCw: false };
+  if (q.fiveHourPercent != null) return { rem: toRem(q.fiveHourPercent), resetAt: q.fiveHourResetAt, label: t("window.5h"), usedFirstCw: false };
+  if (q.weeklyPercent != null) return { rem: toRem(q.weeklyPercent), resetAt: q.weeklyResetAt, label: t("window.weekly"), usedFirstCw: false };
+  if (q.monthlyPercent != null) return { rem: toRem(q.monthlyPercent), resetAt: q.monthlyResetAt, label: t("window.monthly"), usedFirstCw: false };
   if (Array.isArray(q.customWindows) && q.customWindows.length && q.customWindows[0].percent != null) {
     return {
       rem: toRem(q.customWindows[0].percent),
       resetAt: q.customWindows[0].resetAt,
-      label: q.customWindows[0].label || "한도",
+      label: q.customWindows[0].label || t("window.quota"),
       usedFirstCw: true,
     };
   }
@@ -103,7 +104,7 @@ function renderMain() {
     if (currentSnapshot?.error) {
       const err = document.createElement("div");
       err.className = "error-banner";
-      err.textContent = currentSnapshot.error;
+      err.textContent = translateBackendError(currentSnapshot.error);
       root.appendChild(err);
     }
 
@@ -130,12 +131,12 @@ function renderMain() {
       const left = document.createElement("div");
       left.className = "prov-hdr-left";
       left.style.color = usable > 0 ? prov.color : "#8E8E93";
-      left.innerHTML = `<span>${prov.name}</span><span class="prov-hdr-cnt">사용 가능 ${usable}/${accs.length}</span>`;
+      left.innerHTML = `<span>${prov.name}</span><span class="prov-hdr-cnt">${t("status.usableCount", { usable, total: accs.length })}</span>`;
 
       const star = document.createElement("button");
       star.className = `pin-star ${isPinned ? "pinned" : ""}`;
       star.textContent = isPinned ? "★" : "☆";
-      star.title = isPinned ? "메뉴바에서 숨기기" : "메뉴바에 고정";
+      star.title = isPinned ? t("action.pinHide") : t("action.pinShow");
       star.onclick = async () => {
         currentConfig = await invoke("toggle_pin", { provider: prov.id });
         renderAll();
@@ -148,7 +149,7 @@ function renderMain() {
       if (!accs.length) {
         const empty = document.createElement("div");
         empty.className = "hint";
-        empty.textContent = "계정 없음";
+        empty.textContent = t("status.noAccounts");
         root.appendChild(empty);
         return;
       }
@@ -166,14 +167,14 @@ function renderMain() {
         const line = document.createElement("div");
         line.className = `acc-line ${dimmed ? "dimmed" : ""} ${canSwitch ? "clickable" : ""}`;
         if (canSwitch) {
-          line.title = "클릭하여 활성 계정으로 전환";
+          line.title = t("action.switchAccount");
           line.onclick = async () => {
-            document.getElementById("footer-status").textContent = "계정 전환 중…";
+            document.getElementById("footer-status").textContent = t("status.switching");
             try {
               currentSnapshot = await invoke("switch_account", { provider: prov.id, idSuffix: a.idSuffix });
               renderAll();
             } catch (e) {
-              document.getElementById("footer-status").textContent = String(e);
+              document.getElementById("footer-status").textContent = translateBackendError(e);
             }
           };
         }
@@ -206,14 +207,14 @@ function renderMain() {
         const pctEl = document.createElement("span");
         pctEl.className = "acc-pct";
         pctEl.style.color = rem === null && !reauth ? "#8E8E93" : barCol;
-        pctEl.textContent = reauth ? "재인증" : rem !== null ? `${rem}%` : "미조회";
+        pctEl.textContent = reauth ? t("status.reauth") : rem !== null ? `${rem}%` : t("status.unknown");
 
         const resetEl = document.createElement("span");
         resetEl.className = "acc-reset";
         if (paused) {
-          resetEl.textContent = "일시 중지";
+          resetEl.textContent = t("status.paused");
         } else if (exhausted) {
-          resetEl.textContent = resetAt ? `소진 · ${fmtReset(resetAt)}` : "소진";
+          resetEl.textContent = resetAt ? t("status.exhaustedWithReset", { reset: fmtReset(resetAt) }) : t("status.exhausted");
         } else if (resetAt) {
           resetEl.textContent = `${fmtReset(resetAt)}`;
         } else {
@@ -231,7 +232,7 @@ function renderMain() {
         // Compact inline sub-windows (Fable, Gem Weekly, Cla, Cla Weekly, First-party, API usage)
         const subWindows = [];
         if (a.quota?.fiveHourPercent != null && a.quota?.weeklyPercent != null) {
-          subWindows.push({ label: "주간", percent: a.quota.weeklyPercent });
+          subWindows.push({ label: t("window.weekly"), percent: a.quota.weeklyPercent });
         }
         (a.quota?.customWindows || []).forEach((cw, cwIdx) => {
           if (usedFirstCw && cwIdx === 0) return;
@@ -248,7 +249,7 @@ function renderMain() {
             const pill = document.createElement("span");
             pill.className = "sub-pill";
             pill.style.color = cwCol;
-            pill.innerHTML = `<span>${cw.label || "한도"}</span><span class="sub-dot-bar"><span class="sub-dot-fill" style="background:${cwCol};width:${cwRem != null ? cwRem : 0}%"></span></span><span>${cwRem != null ? `${cwRem}%` : "-"}</span>`;
+            pill.innerHTML = `<span>${cw.label || t("window.quota")}</span><span class="sub-dot-bar"><span class="sub-dot-fill" style="background:${cwCol};width:${cwRem != null ? cwRem : 0}%"></span></span><span>${cwRem != null ? `${cwRem}%` : "-"}</span>`;
             strip.appendChild(pill);
           }
           root.appendChild(strip);
@@ -257,8 +258,11 @@ function renderMain() {
     });
   }
 
-  const ts = currentSnapshot?.fetchedAt ? new Date(currentSnapshot.fetchedAt).toLocaleTimeString() : "-";
-  document.getElementById("footer-status").textContent = `갱신 ${ts} · ${currentSnapshot?.authSource || "-"}`;
+  const ts = currentSnapshot?.fetchedAt ? new Date(currentSnapshot.fetchedAt).toLocaleTimeString(getLocale()) : "-";
+  document.getElementById("footer-status").textContent = t("status.updated", {
+    ts,
+    src: currentSnapshot?.authSource || "-",
+  });
   fitHeight();
 }
 
@@ -266,10 +270,11 @@ function renderSettings() {
   if (!currentConfig) return;
   document.getElementById("inp-hub").value = currentConfig.hubBase || "";
   document.getElementById("inp-interval").value = String(currentConfig.refreshIntervalSec || 60);
+  document.getElementById("inp-language").value = currentConfig.language || "auto";
   document.getElementById("inp-read-key").value = currentConfig.readKey || "";
   document.getElementById("inp-cf-id").value = currentConfig.cfAccessClientId || "";
   document.getElementById("inp-cf-secret").value = currentConfig.cfAccessClientSecret || "";
-  document.getElementById("auth-source-badge").textContent = currentSnapshot?.authSource || "자동";
+  document.getElementById("auth-source-badge").textContent = currentSnapshot?.authSource || t("settings.authAuto");
 
   const grid = document.getElementById("pin-toggles");
   grid.innerHTML = "";
@@ -300,9 +305,14 @@ document.getElementById("btn-settings").onclick = () => {
 };
 
 document.getElementById("btn-refresh").onclick = async () => {
-  document.getElementById("footer-status").textContent = "새로고침 중…";
+  document.getElementById("footer-status").textContent = t("status.refreshing");
   currentSnapshot = await invoke("refresh_now");
   renderAll();
+};
+
+document.getElementById("inp-language").onchange = async (e) => {
+  await setLocale(e.target.value);
+  renderMain();
 };
 
 document.querySelectorAll("[data-hub]").forEach((btn) => {
@@ -317,19 +327,23 @@ document.getElementById("btn-save-settings").onclick = async () => {
     hubBase: document.getElementById("inp-hub").value.trim() || "http://127.0.0.1:10100",
     pinned: checked.length ? checked : ["google-antigravity", "xai"],
     refreshIntervalSec: Number(document.getElementById("inp-interval").value) || 60,
+    language: document.getElementById("inp-language").value || "auto",
     readKey: document.getElementById("inp-read-key").value.trim(),
     cfAccessClientId: document.getElementById("inp-cf-id").value.trim(),
     cfAccessClientSecret: document.getElementById("inp-cf-secret").value.trim(),
   };
+  await setLocale(nextCfg.language);
   const msg = document.getElementById("settings-msg");
-  msg.textContent = "테스트 중…";
+  msg.textContent = t("settings.testing");
   try {
     currentSnapshot = await invoke("update_config", { config: nextCfg });
     currentConfig = nextCfg;
-    msg.textContent = currentSnapshot.error ? `오류: ${currentSnapshot.error}` : "저장 및 연결 성공";
+    msg.textContent = currentSnapshot.error
+      ? t("settings.errorPrefix", { err: translateBackendError(currentSnapshot.error) })
+      : t("settings.savedOk");
     renderAll();
   } catch (e) {
-    msg.textContent = String(e);
+    msg.textContent = translateBackendError(e);
   }
 };
 
@@ -354,6 +368,7 @@ async function init() {
   const st = await invoke("get_state");
   currentConfig = st.config;
   currentSnapshot = st.snapshot;
+  await setLocale(currentConfig?.language || "auto");
   renderAll();
   if (!currentSnapshot) {
     currentSnapshot = await invoke("refresh_now");

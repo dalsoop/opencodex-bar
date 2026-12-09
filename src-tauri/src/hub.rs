@@ -7,12 +7,18 @@ use std::time::Duration;
 
 pub const DEFAULT_HUB_BASE: &str = "http://127.0.0.1:10100";
 
+fn default_language() -> String {
+    "auto".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
     pub hub_base: String,
     pub pinned: Vec<String>,
     pub refresh_interval_sec: u64,
+    #[serde(default = "default_language")]
+    pub language: String,
     #[serde(default)]
     pub read_key: String,
     #[serde(default)]
@@ -27,6 +33,7 @@ impl Default for AppConfig {
             hub_base: DEFAULT_HUB_BASE.to_string(),
             pinned: vec!["google-antigravity".to_string(), "xai".to_string()],
             refresh_interval_sec: 60,
+            language: default_language(),
             read_key: String::new(),
             cf_access_client_id: String::new(),
             cf_access_client_secret: String::new(),
@@ -241,7 +248,7 @@ pub async fn fetch_hub_snapshot(cfg: &AppConfig, cached_creds: Option<&ResolvedC
                     fetched_at: now_iso,
                     auth_source: "none".to_string(),
                     providers: HashMap::new(),
-                    error: Some("인증 키가 없습니다. 설정 탭에서 Read Key를 입력하거나 SOPS를 구성하세요.".to_string()),
+                    error: Some("err:no_auth_key".to_string()),
                 };
             }
         },
@@ -286,20 +293,20 @@ pub async fn fetch_hub_snapshot(cfg: &AppConfig, cached_creds: Option<&ResolvedC
                 fetched_at: now_iso,
                 auth_source: creds.source.clone(),
                 providers: HashMap::new(),
-                error: Some(format!("JSON 파싱 오류: {}", e)),
+                error: Some(format!("err:json_parse:{}", e)),
             },
         },
         Ok(resp) => HubSnapshot {
             fetched_at: now_iso,
             auth_source: creds.source.clone(),
             providers: HashMap::new(),
-            error: Some(format!("허브 HTTP {}", resp.status().as_u16())),
+            error: Some(format!("err:http:{}", resp.status().as_u16())),
         },
         Err(e) => HubSnapshot {
             fetched_at: now_iso,
             auth_source: creds.source.clone(),
             providers: HashMap::new(),
-            error: Some(format!("연결 실패: {}", e)),
+            error: Some(format!("err:connect:{}", e)),
         },
     }
 }
@@ -330,7 +337,7 @@ pub async fn switch_hub_account(
 
     let resp = req.send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("전환 실패 (HTTP {})", resp.status().as_u16()));
+        return Err(format!("err:switch_failed:{}", resp.status().as_u16()));
     }
     Ok(())
 }

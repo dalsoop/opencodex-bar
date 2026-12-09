@@ -7,7 +7,8 @@ Lightweight, cross-platform (**macOS · Linux · Windows**) Tauri v2 menu-bar / 
 - **Single-View Zero-Scroll Popover**: All providers (`Antigravity`, `Grok`, `Claude`, `Codex`, `Cursor`, `Local LLM`) and accounts shown at a glance with auto-fitting height, subscription plan badges (`[Max 20x]`, `[Pro]`, `[Ultra]`, `[Free]`), reset countdowns, and grayed-out exhausted/paused accounts.
 - **Sub-Window Quota Chips**: Inline mini progress bars for secondary windows (`Fable`, `Gem (Weekly)`, `Cla`, `First-party models`, `API usage`).
 - **One-Click Active Account Switching**: Click any inactive account to switch the active account on the Hub (`POST /v1/hub-accounts/switch`).
-- **Built-In Settings View**: Configure Hub URL, pinned menu-bar providers, refresh interval, and credentials (Read Key + optional Cloudflare Access service token, or SOPS via `OPENCODEX_BAR_SOPS_FILE` & `OPENCODEX_BAR_SOPS_KEY_FILE`).
+- **Built-In Settings View**: Configure Hub URL, pinned menu-bar providers, refresh interval, language (`Auto` / `English` / `한국어`), and credentials (Read Key + optional Cloudflare Access service token, or SOPS via `OPENCODEX_BAR_SOPS_FILE` & `OPENCODEX_BAR_SOPS_KEY_FILE`).
+- **i18n Ready**: Lightweight JSON locale dictionaries (`ui/locales/en.json`, `ui/locales/ko.json`) with automatic system locale detection and fallback to English. To add a language, drop a new JSON file in `ui/locales/` and register its code in `ui/i18n.js` and `ui/index.html`.
 
 ## Hub API Contract
 
