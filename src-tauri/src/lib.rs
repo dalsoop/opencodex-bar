@@ -1,0 +1,285 @@
+mod hub;
+mod tray_icon;
+
+use hub::{
+    fetch_hub_snapshot, is_usable, load_config, primary_remaining, resolve_creds, save_config,
+    switch_hub_account, AppConfig, HubSnapshot, ResolvedCreds,
+};
+use std::sync::Arc;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
+use tokio::sync::Mutex;
+use tray_icon::{render_tray_image, BarSlot};
+
+const TRAY_ID: &str = "opencodex-bar-tray";
+
+struct SharedState {
+    config: AppConfig,
+    creds: Option<ResolvedCreds>,
+    snapshot: Option<HubSnapshot>,
+}
+
+type AppState = Arc<Mutex<SharedState>>;
+
+fn brand_rgb(pid: &str) -> (u8, u8, u8) {
+    match pid {
+        "google-antigravity" => (66, 133, 244),
+        "xai" => (56, 189, 248),
+        "anthropic" => (217, 119, 87),
+        "openai" => (16, 163, 127),
+        "cursor" => (168, 85, 247),
+        "local-llm" => (245, 158, 11),
+        _ => (142, 142, 147),
+    }
+}
+
+fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
+    let mut slots = Vec::new();
+    for pid in &cfg.pinned {
+        let rgb = brand_rgb(pid);
+        if let Some(s) = snap {
+            let accs = s.providers.get(pid).map(|v| v.as_slice()).unwrap_or(&[]);
+            let usable = accs.iter().filter(|a| is_usable(a)).count();
+            let active = accs.iter().find(|a| a.active).or_else(|| accs.first());
+            let (rem, reauth) = match active {
+                Some(a) => (primary_remaining(&a.quota), a.needs_reauth),
+                None => (None, false),
+            };
+            slots.push(BarSlot {
+                remaining_pct: rem,
+                needs_reauth: reauth,
+                usable_count: usable,
+                brand_rgb: rgb,
+            });
+        } else {
+            slots.push(BarSlot {
+                remaining_pct: Some(0),
+                needs_reauth: false,
+                usable_count: 0,
+                brand_rgb: rgb,
+            });
+        }
+    }
+    let stale = snap.map(|s| s.error.is_some()).unwrap_or(true);
+    let img = render_tray_image(&slots, stale);
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let _ = tray.set_icon(Some(img));
+    }
+}
+
+async fn refresh_inner(app: &AppHandle, state: &AppState) -> HubSnapshot {
+    let (cfg, creds) = {
+        let mut guard = state.lock().await;
+        if guard.creds.is_none() {
+            guard.creds = resolve_creds(&guard.config);
+        }
+        (guard.config.clone(), guard.creds.clone())
+    };
+    let snap = fetch_hub_snapshot(&cfg, creds.as_ref()).await;
+    {
+        let mut guard = state.lock().await;
+        guard.snapshot = Some(snap.clone());
+    }
+    update_tray(app, &cfg, Some(&snap));
+    let _ = app.emit("snapshot-updated", &snap);
+    snap
+}
+
+#[tauri::command]
+async fn get_state(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let guard = state.lock().await;
+    Ok(serde_json::json!({
+        "config": guard.config,
+        "snapshot": guard.snapshot,
+    }))
+}
+
+#[tauri::command]
+async fn refresh_now(app: AppHandle, state: State<'_, AppState>) -> Result<HubSnapshot, String> {
+    Ok(refresh_inner(&app, &state).await)
+}
+
+#[tauri::command]
+async fn switch_account(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider: String,
+    id_suffix: String,
+) -> Result<HubSnapshot, String> {
+    let (cfg, creds) = {
+        let mut guard = state.lock().await;
+        if guard.creds.is_none() {
+            guard.creds = resolve_creds(&guard.config);
+        }
+        (guard.config.clone(), guard.creds.clone())
+    };
+    let creds = creds.ok_or_else(|| "인증 키가 없습니다.".to_string())?;
+    switch_hub_account(&cfg, &creds, &provider, &id_suffix).await?;
+    Ok(refresh_inner(&app, &state).await)
+}
+
+#[tauri::command]
+async fn update_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    config: AppConfig,
+) -> Result<HubSnapshot, String> {
+    save_config(&config)?;
+    {
+        let mut guard = state.lock().await;
+        guard.config = config.clone();
+        guard.creds = resolve_creds(&config);
+    }
+    Ok(refresh_inner(&app, &state).await)
+}
+
+#[tauri::command]
+async fn resize_popover(app: AppHandle, height: f64) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("popover") {
+        let clamped = height.clamp(220.0, 780.0);
+        let _ = win.set_size(tauri::LogicalSize::new(470.0, clamped));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn toggle_pin(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider: String,
+) -> Result<AppConfig, String> {
+    let (cfg, snap) = {
+        let mut guard = state.lock().await;
+        if let Some(pos) = guard.config.pinned.iter().position(|p| p == &provider) {
+            if guard.config.pinned.len() > 1 {
+                guard.config.pinned.remove(pos);
+            }
+        } else {
+            guard.config.pinned.push(provider);
+        }
+        save_config(&guard.config)?;
+        (guard.config.clone(), guard.snapshot.clone())
+    };
+    update_tray(&app, &cfg, snap.as_ref());
+    Ok(cfg)
+}
+
+fn toggle_popover(app: &AppHandle, click_pos: Option<PhysicalPosition<f64>>) {
+    if let Some(win) = app.get_webview_window("popover") {
+        if win.is_visible().unwrap_or(false) {
+            let _ = win.hide();
+        } else {
+            if let Some(pos) = click_pos {
+                let scale = win.scale_factor().unwrap_or(2.0);
+                let win_w = 470.0 * scale;
+                let x = (pos.x - win_w / 2.0).max(8.0) as i32;
+                let y = (pos.y + 8.0 * scale) as i32;
+                let _ = win.set_position(PhysicalPosition::new(x, y));
+            }
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let cfg = load_config();
+    let shared: AppState = Arc::new(Mutex::new(SharedState {
+        config: cfg.clone(),
+        creds: None,
+        snapshot: None,
+    }));
+
+    let shared_setup = shared.clone();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .manage(shared)
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            refresh_now,
+            switch_account,
+            update_config,
+            toggle_pin,
+            resize_popover,
+        ])
+        .on_window_event(|window, event| {
+            if window.label() == "popover" {
+                if let WindowEvent::Focused(false) = event {
+                    let _ = window.hide();
+                }
+            }
+        })
+        .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            let open_item = MenuItem::with_id(app, "open", "OpenCodex Bar 열기", true, None::<&str>)?;
+            let refresh_item = MenuItem::with_id(app, "refresh", "지금 새로고침", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open_item, &refresh_item, &quit_item])?;
+
+            let init_slots: Vec<BarSlot> = cfg
+                .pinned
+                .iter()
+                .map(|p| BarSlot {
+                    remaining_pct: Some(0),
+                    needs_reauth: false,
+                    usable_count: 0,
+                    brand_rgb: brand_rgb(p),
+                })
+                .collect();
+            let init_img = render_tray_image(&init_slots, true);
+
+            let state_menu = shared_setup.clone();
+            let _tray = TrayIconBuilder::with_id(TRAY_ID)
+                .icon(init_img)
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "open" => toggle_popover(app, None),
+                    "refresh" => {
+                        let app_h = app.clone();
+                        let st = state_menu.clone();
+                        tauri::async_runtime::spawn(async move {
+                            refresh_inner(&app_h, &st).await;
+                        });
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        position,
+                        ..
+                    } = event
+                    {
+                        toggle_popover(tray.app_handle(), Some(position));
+                    }
+                })
+                .build(app)?;
+
+            // Initial refresh + background polling loop
+            let app_bg = app.handle().clone();
+            let st_bg = shared_setup.clone();
+            tauri::async_runtime::spawn(async move {
+                refresh_inner(&app_bg, &st_bg).await;
+                loop {
+                    let secs = {
+                        let guard = st_bg.lock().await;
+                        guard.config.refresh_interval_sec.max(15)
+                    };
+                    tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
+                    refresh_inner(&app_bg, &st_bg).await;
+                }
+            });
+
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running OpenCodex Bar");
+}

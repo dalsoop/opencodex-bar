@@ -1,0 +1,362 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::Duration;
+
+pub const DEFAULT_HUB_BASE: &str = "http://127.0.0.1:10100";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppConfig {
+    pub hub_base: String,
+    pub pinned: Vec<String>,
+    pub refresh_interval_sec: u64,
+    #[serde(default)]
+    pub read_key: String,
+    #[serde(default)]
+    pub cf_access_client_id: String,
+    #[serde(default)]
+    pub cf_access_client_secret: String,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            hub_base: DEFAULT_HUB_BASE.to_string(),
+            pinned: vec!["google-antigravity".to_string(), "xai".to_string()],
+            refresh_interval_sec: 60,
+            read_key: String::new(),
+            cf_access_client_id: String::new(),
+            cf_access_client_secret: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomWindow {
+    pub label: Option<String>,
+    pub percent: Option<f64>,
+    pub reset_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountQuota {
+    pub five_hour_percent: Option<f64>,
+    pub five_hour_reset_at: Option<i64>,
+    pub weekly_percent: Option<f64>,
+    pub weekly_reset_at: Option<i64>,
+    pub monthly_percent: Option<f64>,
+    pub monthly_reset_at: Option<i64>,
+    #[serde(default)]
+    pub custom_windows: Vec<CustomWindow>,
+    pub updated_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubAccount {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub id_suffix: String,
+    pub label: Option<String>,
+    pub email: Option<String>,
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub active: bool,
+    #[serde(default)]
+    pub paused: bool,
+    #[serde(default)]
+    pub needs_reauth: bool,
+    pub health: Option<String>,
+    #[serde(default)]
+    pub quota_unavailable: bool,
+    pub quota: Option<AccountQuota>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubSnapshot {
+    pub fetched_at: String,
+    pub auth_source: String,
+    pub providers: HashMap<String, Vec<HubAccount>>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ResolvedCreds {
+    pub read_key: String,
+    pub cf_id: String,
+    pub cf_secret: String,
+    pub source: String,
+}
+
+pub fn config_path() -> PathBuf {
+    let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
+    base.join("opencodex-bar").join("config.json")
+}
+
+pub fn load_config() -> AppConfig {
+    let path = config_path();
+    if let Ok(raw) = fs::read_to_string(&path) {
+        if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(&raw) {
+            if cfg.hub_base.trim().is_empty() {
+                cfg.hub_base = DEFAULT_HUB_BASE.to_string();
+            }
+            if cfg.pinned.is_empty() {
+                cfg.pinned = AppConfig::default().pinned;
+            }
+            if cfg.refresh_interval_sec < 15 {
+                cfg.refresh_interval_sec = 60;
+            }
+            return cfg;
+        }
+    }
+    AppConfig::default()
+}
+
+pub fn save_config(cfg: &AppConfig) -> Result<(), String> {
+    let path = config_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+    fs::write(&path, text).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+fn short_hostname() -> String {
+    if let Ok(out) = Command::new("hostname").output() {
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if let Some(first) = s.split('.').next() {
+                if !first.is_empty() {
+                    return first.to_string();
+                }
+            }
+        }
+    }
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "unknown".to_string())
+}
+
+fn try_sops_creds() -> Option<ResolvedCreds> {
+    let enc = PathBuf::from(std::env::var("OPENCODEX_BAR_SOPS_FILE").ok()?);
+    let age = PathBuf::from(std::env::var("OPENCODEX_BAR_SOPS_KEY_FILE").ok()?);
+    if !enc.is_file() || !age.is_file() {
+        return None;
+    }
+    let host = short_hostname();
+    let sops_bin = if std::path::Path::new("/opt/homebrew/bin/sops").is_file() {
+        "/opt/homebrew/bin/sops"
+    } else {
+        "sops"
+    };
+    let cur_path = std::env::var("PATH").unwrap_or_default();
+    let new_path = format!("/opt/homebrew/bin:/usr/local/bin:{}", cur_path);
+    let out = Command::new(sops_bin)
+        .args(["-d", "--output-type", "json"])
+        .arg(&enc)
+        .env("SOPS_AGE_KEY_FILE", &age)
+        .env("PATH", new_path)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    let read_key = v.get("hub-accounts-read-key")?.as_str()?.to_string();
+    let cf_id = v
+        .get("cf-access-client-id")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    let cf_secret = v
+        .get("cf-access-client-secret")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    Some(ResolvedCreds {
+        read_key,
+        cf_id,
+        cf_secret,
+        source: format!("sops ({})", host),
+    })
+}
+
+pub fn resolve_creds(cfg: &AppConfig) -> Option<ResolvedCreds> {
+    if !cfg.read_key.trim().is_empty() {
+        return Some(ResolvedCreds {
+            read_key: cfg.read_key.trim().to_string(),
+            cf_id: cfg.cf_access_client_id.trim().to_string(),
+            cf_secret: cfg.cf_access_client_secret.trim().to_string(),
+            source: "manual".to_string(),
+        });
+    }
+    try_sops_creds()
+}
+
+fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>) -> HashMap<String, Vec<HubAccount>> {
+    for accs in raw.values_mut() {
+        for a in accs.iter_mut() {
+            if a.id_suffix.is_empty() && !a.id.is_empty() {
+                let chars: Vec<char> = a.id.chars().collect();
+                let start = chars.len().saturating_sub(4);
+                a.id_suffix = chars[start..].iter().collect();
+            }
+            // Never retain full upstream account ID in memory/UI
+            a.id.clear();
+        }
+    }
+    raw
+}
+
+#[derive(Deserialize)]
+struct RawHubResponse {
+    providers: HashMap<String, Vec<HubAccount>>,
+}
+
+pub async fn fetch_hub_snapshot(cfg: &AppConfig, cached_creds: Option<&ResolvedCreds>) -> HubSnapshot {
+    let now_iso = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let owned;
+    let creds = match cached_creds {
+        Some(c) => c,
+        None => match resolve_creds(cfg) {
+            Some(c) => {
+                owned = c;
+                &owned
+            }
+            None => {
+                return HubSnapshot {
+                    fetched_at: now_iso,
+                    auth_source: "none".to_string(),
+                    providers: HashMap::new(),
+                    error: Some("인증 키가 없습니다. 설정 탭에서 Read Key를 입력하거나 SOPS를 구성하세요.".to_string()),
+                };
+            }
+        },
+    };
+
+    let url = format!("{}/v1/hub-accounts", cfg.hub_base.trim_end_matches('/'));
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .user_agent("opencodex-bar/0.1")
+        .build()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            return HubSnapshot {
+                fetched_at: now_iso,
+                auth_source: creds.source.clone(),
+                providers: HashMap::new(),
+                error: Some(e.to_string()),
+            };
+        }
+    };
+
+    let mut req = client
+        .get(&url)
+        .header("x-opencodex-hub-accounts-key", &creds.read_key)
+        .header("accept", "application/json");
+    if !creds.cf_id.is_empty() && !creds.cf_secret.is_empty() {
+        req = req
+            .header("cf-access-client-id", &creds.cf_id)
+            .header("cf-access-client-secret", &creds.cf_secret);
+    }
+
+    match req.send().await {
+        Ok(resp) if resp.status().is_success() => match resp.json::<RawHubResponse>().await {
+            Ok(parsed) => HubSnapshot {
+                fetched_at: now_iso,
+                auth_source: creds.source.clone(),
+                providers: normalize_accounts(parsed.providers),
+                error: None,
+            },
+            Err(e) => HubSnapshot {
+                fetched_at: now_iso,
+                auth_source: creds.source.clone(),
+                providers: HashMap::new(),
+                error: Some(format!("JSON 파싱 오류: {}", e)),
+            },
+        },
+        Ok(resp) => HubSnapshot {
+            fetched_at: now_iso,
+            auth_source: creds.source.clone(),
+            providers: HashMap::new(),
+            error: Some(format!("허브 HTTP {}", resp.status().as_u16())),
+        },
+        Err(e) => HubSnapshot {
+            fetched_at: now_iso,
+            auth_source: creds.source.clone(),
+            providers: HashMap::new(),
+            error: Some(format!("연결 실패: {}", e)),
+        },
+    }
+}
+
+pub async fn switch_hub_account(
+    cfg: &AppConfig,
+    creds: &ResolvedCreds,
+    provider: &str,
+    id_suffix: &str,
+) -> Result<(), String> {
+    let url = format!("{}/v1/hub-accounts/switch", cfg.hub_base.trim_end_matches('/'));
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .user_agent("opencodex-bar/0.1")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let mut req = client
+        .post(&url)
+        .header("x-opencodex-hub-accounts-key", &creds.read_key)
+        .header("content-type", "application/json")
+        .json(&serde_json::json!({ "provider": provider, "idSuffix": id_suffix }));
+    if !creds.cf_id.is_empty() && !creds.cf_secret.is_empty() {
+        req = req
+            .header("cf-access-client-id", &creds.cf_id)
+            .header("cf-access-client-secret", &creds.cf_secret);
+    }
+
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("전환 실패 (HTTP {})", resp.status().as_u16()));
+    }
+    Ok(())
+}
+
+pub fn primary_remaining(q: &Option<AccountQuota>) -> Option<i32> {
+    let q = q.as_ref()?;
+    let used = q
+        .five_hour_percent
+        .or(q.weekly_percent)
+        .or(q.monthly_percent)
+        .or_else(|| q.custom_windows.first().and_then(|w| w.percent))?;
+    Some((100.0 - used).round().clamp(0.0, 100.0) as i32)
+}
+
+pub fn is_usable(a: &HubAccount) -> bool {
+    if a.paused || a.needs_reauth {
+        return false;
+    }
+    let h = a.health.as_deref().unwrap_or("").to_lowercase();
+    if h.contains("fail") || h.contains("rate") || h.contains("limit") {
+        return false;
+    }
+    if let Some(rem) = primary_remaining(&a.quota) {
+        if rem <= 0 {
+            return false;
+        }
+    }
+    true
+}

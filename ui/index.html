@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpenCodex Bar</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="shell" class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="dot-group">
+            <i style="background:#4285F4"></i>
+            <i style="background:#38BDF8"></i>
+            <i style="background:#D97757"></i>
+          </span>
+          <span class="title">OpenCodex Bar</span>
+        </div>
+        <div class="top-actions">
+          <button id="btn-refresh" class="icon-btn" type="button" title="지금 새로고침">↻</button>
+          <button id="btn-settings" class="icon-btn" type="button" title="설정">⚙</button>
+        </div>
+      </header>
+
+      <main id="view-main" class="menu-list"></main>
+
+      <main id="view-settings" class="settings-view hidden">
+        <div class="settings-card">
+          <div class="section-label">Hub / Proxy Server</div>
+          <div class="preset-row">
+            <button type="button" class="pill-btn" data-hub="http://127.0.0.1:10100">Local (127.0.0.1:10100)</button>
+          </div>
+          <input id="inp-hub" type="url" class="input" placeholder="https://opencodex.example.com" />
+        </div>
+
+        <div class="settings-card">
+          <div class="section-label">메뉴바 표시 프로바이더</div>
+          <div id="pin-toggles" class="pin-grid"></div>
+        </div>
+
+        <div class="settings-card">
+          <div class="section-label">갱신 주기 · 인증 (비우면 SOPS 자동)</div>
+          <div class="row-2">
+            <select id="inp-interval" class="input">
+              <option value="30">30초마다</option>
+              <option value="60">60초마다</option>
+              <option value="180">3분마다</option>
+              <option value="300">5분마다</option>
+            </select>
+            <div id="auth-source-badge" class="auth-chip">자동</div>
+          </div>
+          <input id="inp-read-key" type="password" class="input" placeholder="Hub Read Key (Linux/Windows 수동용)" />
+          <div class="row-2">
+            <input id="inp-cf-id" type="text" class="input" placeholder="CF-Access-Client-Id" />
+            <input id="inp-cf-secret" type="password" class="input" placeholder="CF-Access-Client-Secret" />
+          </div>
+        </div>
+
+        <div class="actions-row">
+          <button id="btn-save-settings" class="primary-btn" type="button">저장 및 연결 테스트</button>
+          <span id="settings-msg" class="hint"></span>
+        </div>
+
+        <div class="settings-links">
+          <button type="button" class="link-btn" data-open="usage">허브 사용량 ↗</button>
+          <button type="button" class="link-btn" data-open="advanced">허브 전체 설정 ↗</button>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <span id="footer-status">불러오는 중…</span>
+        <div class="footer-links">
+          <button id="btn-open-usage" class="footer-link" type="button">대시보드 ↗</button>
+          <button id="btn-open-adv" class="footer-link" type="button">허브 설정 ↗</button>
+        </div>
+      </footer>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>
