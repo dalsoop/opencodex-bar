@@ -48,21 +48,44 @@ function fmtReset(ms) {
   return t("time.m", { m });
 }
 
+function pickCustomPrimaryIdx(customWindows) {
+  if (!Array.isArray(customWindows) || !customWindows.length) return -1;
+  const weeklyIdx = customWindows.findIndex(
+    (w) => w && w.percent != null && String(w.label || "").toLowerCase().includes("weekly")
+  );
+  if (weeklyIdx >= 0) return weeklyIdx;
+  return customWindows.findIndex((w) => w && w.percent != null);
+}
+
 function primaryWindow(q) {
-  if (!q) return { rem: null, resetAt: null, label: "", usedFirstCw: false };
+  if (!q) return { rem: null, resetAt: null, label: "", usedCwIdx: -1 };
   const toRem = (u) => Math.max(0, Math.min(100, Math.round(100 - Number(u))));
-  if (q.fiveHourPercent != null) return { rem: toRem(q.fiveHourPercent), resetAt: q.fiveHourResetAt, label: t("window.5h"), usedFirstCw: false };
-  if (q.weeklyPercent != null) return { rem: toRem(q.weeklyPercent), resetAt: q.weeklyResetAt, label: t("window.weekly"), usedFirstCw: false };
-  if (q.monthlyPercent != null) return { rem: toRem(q.monthlyPercent), resetAt: q.monthlyResetAt, label: t("window.monthly"), usedFirstCw: false };
-  if (Array.isArray(q.customWindows) && q.customWindows.length && q.customWindows[0].percent != null) {
+  if (q.fiveHourPercent != null) return { rem: toRem(q.fiveHourPercent), resetAt: q.fiveHourResetAt, label: t("window.5h"), usedCwIdx: -1 };
+  if (q.weeklyPercent != null) return { rem: toRem(q.weeklyPercent), resetAt: q.weeklyResetAt, label: t("window.weekly"), usedCwIdx: -1 };
+  if (q.monthlyPercent != null) return { rem: toRem(q.monthlyPercent), resetAt: q.monthlyResetAt, label: t("window.monthly"), usedCwIdx: -1 };
+  const cwIdx = pickCustomPrimaryIdx(q.customWindows);
+  if (cwIdx >= 0) {
+    const cw = q.customWindows[cwIdx];
     return {
-      rem: toRem(q.customWindows[0].percent),
-      resetAt: q.customWindows[0].resetAt,
-      label: q.customWindows[0].label || t("window.quota"),
-      usedFirstCw: true,
+      rem: toRem(cw.percent),
+      resetAt: cw.resetAt,
+      label: cw.label || t("window.quota"),
+      usedCwIdx: cwIdx,
     };
   }
-  return { rem: null, resetAt: null, label: "", usedFirstCw: false };
+  return { rem: null, resetAt: null, label: "", usedCwIdx: -1 };
+}
+
+function formatSubWindowLabel(cw, allCustomWindows) {
+  const raw = (cw.label || "").trim();
+  if (!raw) return t("window.quota");
+  if (!raw.toLowerCase().includes("weekly") && !raw.toLowerCase().includes("5h")) {
+    const hasWeeklyPair = (allCustomWindows || []).some(
+      (other) => String(other?.label || "").trim().toLowerCase() === `${raw.toLowerCase()} (weekly)`
+    );
+    if (hasWeeklyPair) return `${raw} (5h)`;
+  }
+  return raw;
 }
 
 function isUsable(a) {
@@ -156,7 +179,7 @@ function renderMain() {
 
       accs.forEach((a, i) => {
         const planTxt = fmtPlan(a.plan);
-        const { rem, resetAt, label, usedFirstCw } = primaryWindow(a.quota);
+        const { rem, resetAt, label, usedCwIdx } = primaryWindow(a.quota);
         const paused = !!a.paused;
         const exhausted = rem !== null && rem <= 0;
         const reauth = !!a.needsReauth;
@@ -229,14 +252,15 @@ function renderMain() {
         line.appendChild(rightEl);
         root.appendChild(line);
 
-        // Compact inline sub-windows (Fable, Gem Weekly, Cla, Cla Weekly, First-party, API usage)
+        // Compact inline sub-windows (5h windows, Weekly windows, Fable, First-party, API usage)
+        const allCw = a.quota?.customWindows || [];
         const subWindows = [];
         if (a.quota?.fiveHourPercent != null && a.quota?.weeklyPercent != null) {
-          subWindows.push({ label: t("window.weekly"), percent: a.quota.weeklyPercent });
+          subWindows.push({ label: t("window.weekly"), percent: a.quota.weeklyPercent, resetAt: a.quota.weeklyResetAt });
         }
-        (a.quota?.customWindows || []).forEach((cw, cwIdx) => {
-          if (usedFirstCw && cwIdx === 0) return;
-          subWindows.push(cw);
+        allCw.forEach((cw, cwIdx) => {
+          if (cwIdx === usedCwIdx) return;
+          subWindows.push({ ...cw, displayLabel: formatSubWindowLabel(cw, allCw) });
         });
 
         if (subWindows.length) {
@@ -246,10 +270,14 @@ function renderMain() {
             const cwRem = cw.percent != null ? Math.max(0, Math.min(100, Math.round(100 - Number(cw.percent)))) : null;
             const cwEx = cwRem !== null && cwRem <= 0;
             const cwCol = cwEx || paused ? "#8E8E93" : prov.color;
+            const cwLabel = cw.displayLabel || cw.label || t("window.quota");
+            const isShortWindow = cwLabel.includes("(5h)");
+            const resetTxt = isShortWindow && cw.resetAt ? ` · ${fmtReset(cw.resetAt)}` : "";
             const pill = document.createElement("span");
             pill.className = "sub-pill";
             pill.style.color = cwCol;
-            pill.innerHTML = `<span>${cw.label || t("window.quota")}</span><span class="sub-dot-bar"><span class="sub-dot-fill" style="background:${cwCol};width:${cwRem != null ? cwRem : 0}%"></span></span><span>${cwRem != null ? `${cwRem}%` : "-"}</span>`;
+            if (cw.resetAt) pill.title = `${cwLabel}: ${fmtReset(cw.resetAt)}`;
+            pill.innerHTML = `<span>${cwLabel}</span><span class="sub-dot-bar"><span class="sub-dot-fill" style="background:${cwCol};width:${cwRem != null ? cwRem : 0}%"></span></span><span>${cwRem != null ? `${cwRem}%` : "-"}${resetTxt}</span>`;
             strip.appendChild(pill);
           }
           root.appendChild(strip);

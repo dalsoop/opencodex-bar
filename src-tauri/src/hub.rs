@@ -348,7 +348,19 @@ pub fn primary_remaining(q: &Option<AccountQuota>) -> Option<i32> {
         .five_hour_percent
         .or(q.weekly_percent)
         .or(q.monthly_percent)
-        .or_else(|| q.custom_windows.first().and_then(|w| w.percent))?;
+        .or_else(|| {
+            q.custom_windows
+                .iter()
+                .find(|w| {
+                    w.percent.is_some()
+                        && w.label
+                            .as_deref()
+                            .map(|l| l.to_ascii_lowercase().contains("weekly"))
+                            .unwrap_or(false)
+                })
+                .and_then(|w| w.percent)
+        })
+        .or_else(|| q.custom_windows.iter().find_map(|w| w.percent))?;
     Some((100.0 - used).round().clamp(0.0, 100.0) as i32)
 }
 
