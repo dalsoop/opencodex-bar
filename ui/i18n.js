@@ -1,3 +1,4 @@
+(() => {
 const SUPPORTED_LOCALES = ["en", "ko"];
 const LOCALE_CACHE = {};
 let activeLocale = "en";
@@ -78,3 +79,4 @@ window.I18N = {
   translateBackendError,
   applyStaticI18n,
 };
+})();
