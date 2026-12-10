@@ -476,6 +476,7 @@ byId<HTMLButtonElement>("btn-save-settings").onclick = async () => {
   ).map((el) => el.value as ProviderId);
 
   const nextCfg: AppConfig = {
+    ...currentConfig,
     hubBase: byId<HTMLInputElement>("inp-hub").value.trim() || DEFAULT_HUB,
     pinned: checked.length ? checked : [...DEFAULT_PINNED],
     refreshIntervalSec: Number(byId<HTMLSelectElement>("inp-interval").value) || 60,

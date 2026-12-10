@@ -54,6 +54,9 @@ export interface AppConfig {
   readKey: string;
   cfAccessClientId: string;
   cfAccessClientSecret: string;
+  /** Set only through the CLI; the UI carries them through unchanged. */
+  sopsFile?: string;
+  sopsKeyFile?: string;
 }
 
 export interface GetStateResponse {

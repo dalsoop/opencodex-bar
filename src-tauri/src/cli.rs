@@ -29,6 +29,8 @@ SETUP OPTIONS:
   --read-key <KEY>               Hub Read Key (never printed in output)
   --cf-id <ID>                   Cloudflare Access Client ID (optional)
   --cf-secret <SECRET>           Cloudflare Access Client Secret (optional)
+  --sops-file <PATH>             SOPS-encrypted credentials file, used when no Read Key is saved
+  --sops-key-file <PATH>         age key file that decrypts it
   --pinned <p1,p2,...>           Comma-separated menu-bar provider IDs
   --lang <auto|en|ko>            UI language preference
   --interval <SEC>               Refresh interval in seconds (>= 15)
@@ -47,6 +49,8 @@ fn redacted_config(cfg: &AppConfig) -> Value {
         "onboardingCompleted": cfg.onboarding_completed,
         "hasReadKey": !cfg.read_key.trim().is_empty(),
         "hasCfAccess": !cfg.cf_access_client_id.trim().is_empty() && !cfg.cf_access_client_secret.trim().is_empty(),
+        "sopsFile": cfg.sops_file,
+        "sopsKeyFile": cfg.sops_key_file,
         "configPath": config_path().to_string_lossy(),
     })
 }
@@ -187,6 +191,14 @@ pub fn maybe_run_cli() -> Option<i32> {
                     },
                     "--cf-secret" => match take_opt(rest, &mut i) {
                         Ok(v) => cfg.cf_access_client_secret = v.trim().to_string(),
+                        Err(code) => return Some(code),
+                    },
+                    "--sops-file" => match take_opt(rest, &mut i) {
+                        Ok(v) => cfg.sops_file = v.trim().to_string(),
+                        Err(code) => return Some(code),
+                    },
+                    "--sops-key-file" => match take_opt(rest, &mut i) {
+                        Ok(v) => cfg.sops_key_file = v.trim().to_string(),
                         Err(code) => return Some(code),
                     },
                     "--pinned" => match take_opt(rest, &mut i) {
@@ -354,7 +366,7 @@ pub fn maybe_run_cli() -> Option<i32> {
                 "title": if has_creds { "Hub credentials resolved" } else { "Missing Hub credentials" },
                 "checkKind": "structural",
                 "detail": creds.as_ref().map(|c| c.source.clone()).unwrap_or_else(|| "none".into()),
-                "remedy": if has_creds { Value::Null } else { json!("Provide --read-key via `opencodex-bar setup` or set OPENCODEX_BAR_SOPS_FILE + OPENCODEX_BAR_SOPS_KEY_FILE") }
+                "remedy": if has_creds { Value::Null } else { json!("Provide --read-key, or --sops-file and --sops-key-file, via `opencodex-bar setup`") }
             }));
 
             let mut has_fail = !has_creds;

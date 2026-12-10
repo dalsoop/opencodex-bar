@@ -52,7 +52,7 @@
   "time.hm": "{h}시간 {m}분",
   "time.m": "{m}분",
 
-  "error.noAuthKey": "인증 키가 없습니다. 설정에서 Read Key를 입력하거나 SOPS 환경변수를 구성하세요.",
+  "error.noAuthKey": "인증 키가 없습니다. 설정에서 Read Key를 입력하거나 `opencodex-bar setup --sops-file … --sops-key-file …` 로 SOPS 파일을 등록하세요.",
   "error.jsonParse": "JSON 파싱 오류: {detail}",
   "error.http": "허브 HTTP {status}",
   "error.connect": "연결 실패: {detail}",

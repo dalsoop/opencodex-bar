@@ -153,11 +153,11 @@ BIN="/Applications/OpenCodex Bar.app/Contents/MacOS/opencodex-bar"
 | `switch` | Makes the account whose ID ends in `--suffix` (4+ characters) the active one for `--provider`. |
 | `doctor` | Checks the config file, credentials, and Hub connection, with a suggested fix for each problem. |
 
-`setup` options: `--hub <URL>`, `--read-key <KEY>`, `--cf-id <ID>`, `--cf-secret <SECRET>`, `--pinned <p1,p2,...>`, `--lang <auto|en|ko>`, `--interval <seconds, 15 or more>`, `--dry-run` (test without saving), `--no-test` (save without testing).
+`setup` options: `--hub <URL>`, `--read-key <KEY>`, `--cf-id <ID>`, `--cf-secret <SECRET>`, `--sops-file <PATH>`, `--sops-key-file <PATH>`, `--pinned <p1,p2,...>`, `--lang <auto|en|ko>`, `--interval <seconds, 15 or more>`, `--dry-run` (test without saving), `--no-test` (save without testing).
 
 Exit codes: `0` success, `1` failure, `64` wrong usage. Secrets are never printed.
 
-Settings are saved to `opencodex-bar/config.json` in your user config directory, readable only by you. Instead of storing a Read Key there, you can keep it in a SOPS-encrypted file and set `OPENCODEX_BAR_SOPS_FILE` and `OPENCODEX_BAR_SOPS_KEY_FILE`.
+Settings are saved to `opencodex-bar/config.json` in your user config directory, readable only by you. Instead of storing a Read Key there, you can keep it in a SOPS-encrypted file: save the two paths with `setup --sops-file <PATH> --sops-key-file <PATH>`. The environment variables `OPENCODEX_BAR_SOPS_FILE` and `OPENCODEX_BAR_SOPS_KEY_FILE` still work and win over the saved paths, but an app started from Finder or at login does not see your shell environment.
 
 </details>
 

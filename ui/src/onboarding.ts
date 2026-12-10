@@ -295,6 +295,7 @@ function renderPins(pinned: readonly ProviderId[]): void {
 function buildConfig(completed: boolean): AppConfig {
   const checked = selectedPins();
   return {
+    ...currentConfig,
     hubBase: byId<HTMLInputElement>("ob-hub").value.trim() || DEFAULT_HUB,
     pinned: checked.length ? checked : [...DEFAULT_PINNED],
     refreshIntervalSec: currentConfig.refreshIntervalSec || 60,

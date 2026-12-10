@@ -28,6 +28,12 @@ pub struct AppConfig {
     pub cf_access_client_id: String,
     #[serde(default)]
     pub cf_access_client_secret: String,
+    /// SOPS-encrypted credentials file and its age key file. Paths, not secrets.
+    /// Kept here because a menu-bar app started by the system has no shell environment.
+    #[serde(default)]
+    pub sops_file: String,
+    #[serde(default)]
+    pub sops_key_file: String,
 }
 
 impl Default for AppConfig {
@@ -41,6 +47,8 @@ impl Default for AppConfig {
             read_key: String::new(),
             cf_access_client_id: String::new(),
             cf_access_client_secret: String::new(),
+            sops_file: String::new(),
+            sops_key_file: String::new(),
         }
     }
 }
@@ -186,14 +194,22 @@ fn short_hostname() -> String {
 
 /// Mobile cannot spawn `sops`; credentials come from the saved config only.
 #[cfg(any(target_os = "android", target_os = "ios"))]
-fn try_sops_creds() -> Option<ResolvedCreds> {
+fn try_sops_creds(_cfg: &AppConfig) -> Option<ResolvedCreds> {
     None
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn try_sops_creds() -> Option<ResolvedCreds> {
-    let enc = PathBuf::from(std::env::var("OPENCODEX_BAR_SOPS_FILE").ok()?);
-    let age = PathBuf::from(std::env::var("OPENCODEX_BAR_SOPS_KEY_FILE").ok()?);
+fn try_sops_creds(cfg: &AppConfig) -> Option<ResolvedCreds> {
+    // The environment wins; the saved paths cover launches without one (Finder, login item).
+    let path = |var: &str, saved: &str| {
+        std::env::var(var)
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| Some(saved.trim().to_string()).filter(|v| !v.is_empty()))
+            .map(PathBuf::from)
+    };
+    let enc = path("OPENCODEX_BAR_SOPS_FILE", &cfg.sops_file)?;
+    let age = path("OPENCODEX_BAR_SOPS_KEY_FILE", &cfg.sops_key_file)?;
     if !enc.is_file() || !age.is_file() {
         return None;
     }
@@ -244,7 +260,7 @@ pub fn resolve_creds(cfg: &AppConfig) -> Option<ResolvedCreds> {
             source: "manual".to_string(),
         });
     }
-    try_sops_creds()
+    try_sops_creds(cfg)
 }
 
 fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>) -> HashMap<String, Vec<HubAccount>> {

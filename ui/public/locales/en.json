@@ -52,7 +52,7 @@
   "time.hm": "{h}h {m}m",
   "time.m": "{m}m",
 
-  "error.noAuthKey": "Missing auth key. Enter a Read Key in Settings or configure SOPS env vars.",
+  "error.noAuthKey": "Missing auth key. Enter a Read Key in Settings, or save a SOPS file with `opencodex-bar setup --sops-file … --sops-key-file …`.",
   "error.jsonParse": "JSON parse error: {detail}",
   "error.http": "Hub HTTP {status}",
   "error.connect": "Connection failed: {detail}",
