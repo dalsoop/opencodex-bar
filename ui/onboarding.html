@@ -29,9 +29,13 @@
         </svg>
         <h1 class="ob-title" data-i18n="app.title">OpenCodex Bar</h1>
         <p class="ob-tagline" data-i18n="onboarding.tagline">Hub quotas and account switching, right in your menu bar.</p>
-        <button id="btn-start" class="ob-primary" type="button" data-i18n="onboarding.getStarted">Get Started →</button>
+        <label class="ob-consent">
+          <input id="chk-consent" type="checkbox" />
+          <span class="ob-consent-box" aria-hidden="true"></span>
+          <span class="ob-consent-text" data-i18n="onboarding.consent">I understand this is an unofficial proxy method and accept full responsibility for any account restriction or ban.</span>
+        </label>
+        <button id="btn-start" class="ob-primary" type="button" disabled data-i18n="onboarding.getStarted">Get Started →</button>
       </div>
-      <p class="ob-caption" data-i18n="onboarding.caption">Unofficial open-source client. Use at your own risk.</p>
     </section>
 
     <section class="ob-step" data-step="2" hidden>

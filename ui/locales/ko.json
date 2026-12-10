@@ -76,7 +76,7 @@
   "onboarding.cfClientId": "Client ID",
   "onboarding.cfClientSecret": "Client Secret",
   "onboarding.tagline": "Hub 잔여량 확인과 계정 전환을 메뉴바에서.",
-  "onboarding.caption": "비공식 오픈소스 클라이언트 · 사용에 따른 책임은 본인에게 있습니다.",
+  "onboarding.consent": "공식적이지 않은 프록시 방식이며, 계정 제한·정지 등 사용 책임이 본인에게 있음에 동의합니다.",
   "onboarding.connectNext": "연결 후 다음 →",
   "onboarding.next": "다음 →",
   "onboarding.connIdle": "아직 연결되지 않음",

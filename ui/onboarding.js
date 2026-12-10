@@ -55,7 +55,7 @@ function goTo(next) {
   });
   $("ob-progress").setAttribute("aria-label", t("onboarding.stepLabel", { step }));
   if (step === 3) renderHud();
-  const focusTarget = { 1: "btn-start", 2: "ob-hub", 3: "btn-finish" }[step];
+  const focusTarget = { 1: $("chk-consent").checked ? "btn-start" : "chk-consent", 2: "ob-hub", 3: "btn-finish" }[step];
   $(focusTarget).focus({ preventScroll: true });
 }
 
@@ -279,7 +279,12 @@ document.querySelectorAll("[data-go]").forEach((btn) => {
   btn.onclick = () => goTo(Number(btn.dataset.go));
 });
 
-$("btn-start").onclick = () => goTo(2);
+$("chk-consent").addEventListener("change", (e) => {
+  $("btn-start").disabled = !e.target.checked;
+});
+$("btn-start").onclick = () => {
+  if ($("chk-consent").checked) goTo(2);
+};
 $("btn-skip").onclick = () => goTo(3);
 $("btn-connect").onclick = connectAndNext;
 $("btn-finish").onclick = saveAndClose;

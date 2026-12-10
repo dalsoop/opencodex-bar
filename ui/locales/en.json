@@ -76,7 +76,7 @@
   "onboarding.cfClientId": "Client ID",
   "onboarding.cfClientSecret": "Client Secret",
   "onboarding.tagline": "Hub quotas and account switching, right in your menu bar.",
-  "onboarding.caption": "Unofficial open-source client. Use at your own risk.",
+  "onboarding.consent": "I understand this is an unofficial proxy method and accept full responsibility for any account restriction or ban.",
   "onboarding.connectNext": "Connect & Next →",
   "onboarding.next": "Next →",
   "onboarding.connIdle": "Not connected yet",
