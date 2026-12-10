@@ -69,5 +69,20 @@
   "onboarding.connectedCount": "연결 성공 ({count}개 계정 확인)",
   "onboarding.hudTitle": "메뉴바 HUD 프로바이더 선택",
   "onboarding.hudDesc": "메뉴바에 고정할 프로바이더를 고르세요. 나중에 ★ 버튼으로 언제든 바꿀 수 있습니다.",
-  "onboarding.finish": "완료하고 시작"
+  "onboarding.finish": "시작하기",
+  "onboarding.subtitle": "시작하기 전에 Hub 연결을 설정해 주세요.",
+  "onboarding.featHudTitle": "메뉴바 Game-HUD",
+  "onboarding.featHudDesc": "사용 가능 계정 수와 브랜드 컬러 잔여량 바를 메뉴바에 상시 표시합니다.",
+  "onboarding.featSwitchTitle": "원클릭 활성 계정 전환",
+  "onboarding.featSwitchDesc": "브라우저를 열지 않고 팝오버에서 클릭 한 번으로 Hub 활성 계정을 전환합니다.",
+  "onboarding.featRiskTitle": "프록시 · 약관 주의사항",
+  "onboarding.featRiskDesc": "비공식 MIT 오픈소스입니다. 프록시·다계정 전환은 계정 정지 위험이 있으며 사용자 본인 책임입니다.",
+  "onboarding.rowDefaultsTitle": "권장 기본값 적용됨",
+  "onboarding.rowDefaultsDesc": "60초 자동 갱신과 시스템 언어 감지가 적용되었습니다.",
+  "onboarding.rowHubTitle": "OpenCodex Hub 연결 (필수)",
+  "onboarding.rowHubDesc": "Hub 주소와 Read Key를 입력한 뒤 연결 테스트를 완료하세요.",
+  "onboarding.rowHudTitle": "메뉴바 HUD 프로바이더",
+  "onboarding.rowHudDesc": "메뉴바에 고정할 프로바이더를 선택하세요.",
+  "onboarding.testBtn": "연결 테스트",
+  "onboarding.requiredDisabled": "필수 항목을 완료하세요"
 }

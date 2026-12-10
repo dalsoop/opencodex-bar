@@ -198,6 +198,28 @@ async fn update_config(
 }
 
 #[tauri::command]
+async fn open_onboarding(app: AppHandle) -> Result<(), String> {
+    if let Some(pop) = app.get_webview_window("popover") {
+        let _ = pop.hide();
+    }
+    if let Some(win) = app.get_webview_window("onboarding") {
+        let _ = win.center();
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn close_onboarding(app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("onboarding") {
+        let _ = win.hide();
+    }
+    Ok(())
+}
+
+#[tauri::command]
 async fn resize_popover(app: AppHandle, height: f64) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("popover") {
         let clamped = height.clamp(220.0, 780.0);
@@ -326,10 +348,17 @@ pub fn run() {
             update_config,
             toggle_pin,
             resize_popover,
+            open_onboarding,
+            close_onboarding,
         ])
         .on_window_event(|window, event| {
             if window.label() == "popover" {
                 if let WindowEvent::Focused(false) = event {
+                    let _ = window.hide();
+                }
+            } else if window.label() == "onboarding" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
                     let _ = window.hide();
                 }
             }
@@ -382,9 +411,9 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            // First-run onboarding: if not yet completed and no credentials exist, open centered popover automatically.
+            // First-run onboarding: if not yet completed and no credentials exist, open dedicated native onboarding window.
             if !cfg.onboarding_completed && resolve_creds(&cfg).is_none() {
-                if let Some(win) = app.get_webview_window("popover") {
+                if let Some(win) = app.get_webview_window("onboarding") {
                     let _ = win.center();
                     let _ = win.show();
                     let _ = win.set_focus();

@@ -13,6 +13,7 @@
       {
         "label": "popover",
         "title": "OpenCodex Bar",
+        "url": "index.html",
         "width": 470,
         "height": 480,
         "resizable": false,
@@ -20,6 +21,17 @@
         "transparent": true,
         "alwaysOnTop": true,
         "skipTaskbar": true,
+        "visible": false
+      },
+      {
+        "label": "onboarding",
+        "title": "OpenCodex Bar — Setup",
+        "url": "onboarding.html",
+        "width": 580,
+        "height": 640,
+        "resizable": false,
+        "decorations": true,
+        "center": true,
         "visible": false
       }
     ],

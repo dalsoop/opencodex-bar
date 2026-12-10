@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpenCodex Bar — Setup</title>
+    <link rel="stylesheet" href="onboarding.css" />
+  </head>
+  <body>
+    <div class="ob-page">
+      <header class="ob-header">
+        <div>
+          <h1 class="ob-h1" data-i18n="app.title">OpenCodex Bar</h1>
+          <p class="ob-sub" data-i18n="onboarding.subtitle">Set up your Hub connection before you begin.</p>
+        </div>
+        <select id="ob-language" class="ob-lang-select" aria-label="Language">
+          <option value="auto" data-i18n="settings.langAuto">Auto (System)</option>
+          <option value="en">English</option>
+          <option value="ko">한국어</option>
+        </select>
+      </header>
+
+      <section class="ob-features">
+        <div class="ob-feat">
+          <span class="ob-feat-icon" style="color:#4285F4">▮▮</span>
+          <div>
+            <div class="ob-feat-title" data-i18n="onboarding.featHudTitle">Menu-Bar Game HUD</div>
+            <div class="ob-feat-desc" data-i18n="onboarding.featHudDesc"></div>
+          </div>
+        </div>
+        <div class="ob-feat">
+          <span class="ob-feat-icon" style="color:#10A37F">⇄</span>
+          <div>
+            <div class="ob-feat-title" data-i18n="onboarding.featSwitchTitle">One-Click Account Switch</div>
+            <div class="ob-feat-desc" data-i18n="onboarding.featSwitchDesc"></div>
+          </div>
+        </div>
+        <div class="ob-feat">
+          <span class="ob-feat-icon" style="color:#F59E0B">⚠</span>
+          <div>
+            <div class="ob-feat-title" data-i18n="onboarding.featRiskTitle">Proxy &amp; Policy Notice</div>
+            <div class="ob-feat-desc" data-i18n="onboarding.featRiskDesc"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="ob-checklist">
+        <div class="ob-row">
+          <span class="ob-check done">✓</span>
+          <div class="ob-row-body">
+            <div class="ob-row-title" data-i18n="onboarding.rowDefaultsTitle">Recommended defaults applied</div>
+            <div class="ob-row-desc" data-i18n="onboarding.rowDefaultsDesc"></div>
+          </div>
+        </div>
+
+        <div class="ob-row ob-row-expand">
+          <span id="hub-check-icon" class="ob-check pending">○</span>
+          <div class="ob-row-body">
+            <div class="ob-row-head">
+              <div>
+                <div class="ob-row-title" data-i18n="onboarding.rowHubTitle">Connect to OpenCodex Hub (Required)</div>
+                <div class="ob-row-desc" data-i18n="onboarding.rowHubDesc"></div>
+              </div>
+              <button id="btn-test-hub" class="ob-sec-btn" type="button" data-i18n="onboarding.testBtn">Test Connection</button>
+            </div>
+            <div class="ob-form">
+              <div class="ob-form-row">
+                <input id="ob-hub" type="url" class="ob-input" placeholder="https://opencodex.example.com" />
+                <button id="btn-local-preset" class="ob-sec-btn" type="button">Local</button>
+              </div>
+              <input id="ob-read-key" type="password" class="ob-input" data-i18n-placeholder="settings.readKeyPlaceholder" placeholder="Hub Read Key (manual override)" />
+              <details class="ob-details">
+                <summary data-i18n="onboarding.cfOptional">Cloudflare Access (optional)</summary>
+                <div class="ob-form-row" style="margin-top:6px">
+                  <input id="ob-cf-id" type="text" class="ob-input" placeholder="CF-Access-Client-Id" />
+                  <input id="ob-cf-secret" type="password" class="ob-input" placeholder="CF-Access-Client-Secret" />
+                </div>
+              </details>
+              <div id="ob-conn-msg" class="ob-msg"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ob-row ob-row-expand">
+          <span class="ob-check done">✓</span>
+          <div class="ob-row-body">
+            <div class="ob-row-title" data-i18n="onboarding.rowHudTitle">Menu-bar HUD providers</div>
+            <div class="ob-row-desc" data-i18n="onboarding.rowHudDesc"></div>
+            <div id="ob-pin-toggles" class="ob-pin-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="ob-footer">
+        <button id="btn-skip" class="ob-sec-btn" type="button" data-i18n="onboarding.skip">Skip</button>
+        <button id="btn-finish" class="ob-primary-btn" type="button" disabled data-i18n="onboarding.requiredDisabled">Complete required step</button>
+      </footer>
+    </div>
+    <script src="i18n.js"></script>
+    <script src="onboarding.js"></script>
+  </body>
+</html>

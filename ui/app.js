@@ -410,11 +410,7 @@ document.getElementById("btn-settings").onclick = () => {
 };
 
 document.getElementById("btn-run-wizard").onclick = () => {
-  settingsOpen = false;
-  onboardingOpen = true;
-  onboardingStep = 1;
-  document.getElementById("ob-conn-msg").textContent = "";
-  renderMain();
+  invoke("open_onboarding").catch(() => {});
 };
 
 document.getElementById("ob-language").onchange = async (e) => {
@@ -566,14 +562,11 @@ async function init() {
   currentConfig = st.config;
   currentSnapshot = st.snapshot;
   await setLocale(currentConfig?.language || "auto");
+  renderAll();
   if (!currentSnapshot) {
     currentSnapshot = await invoke("refresh_now");
+    renderAll();
   }
-  if (!currentConfig?.onboardingCompleted && (!currentSnapshot || currentSnapshot.error === "err:no_auth_key")) {
-    onboardingOpen = true;
-    onboardingStep = 1;
-  }
-  renderAll();
   await listen("snapshot-updated", (e) => {
     currentSnapshot = e.payload;
     renderAll();
