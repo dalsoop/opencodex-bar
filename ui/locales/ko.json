@@ -84,5 +84,11 @@
   "onboarding.rowHudTitle": "메뉴바 HUD 프로바이더",
   "onboarding.rowHudDesc": "메뉴바에 고정할 프로바이더를 선택하세요.",
   "onboarding.testBtn": "연결 테스트",
-  "onboarding.requiredDisabled": "필수 항목을 완료하세요"
+  "onboarding.requiredDisabled": "필수 항목을 완료하세요",
+  "onboarding.eyebrow": "초기 설정",
+  "onboarding.labelHubUrl": "Hub 주소",
+  "onboarding.labelReadKey": "Read Key",
+  "onboarding.localBtn": "로컬",
+  "onboarding.cfClientId": "Client ID",
+  "onboarding.cfClientSecret": "Client Secret"
 }

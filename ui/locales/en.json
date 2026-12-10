@@ -84,5 +84,11 @@
   "onboarding.rowHudTitle": "Menu-bar HUD providers",
   "onboarding.rowHudDesc": "Choose which providers appear in your menu bar.",
   "onboarding.testBtn": "Test Connection",
-  "onboarding.requiredDisabled": "Complete required step"
+  "onboarding.requiredDisabled": "Complete required step",
+  "onboarding.eyebrow": "First-run setup",
+  "onboarding.labelHubUrl": "Hub URL",
+  "onboarding.labelReadKey": "Read Key",
+  "onboarding.localBtn": "Local",
+  "onboarding.cfClientId": "Client ID",
+  "onboarding.cfClientSecret": "Client Secret"
 }

@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Default capabilities for OpenCodex Bar popover","local":true,"windows":["popover"],"permissions":["core:default","opener:default"]}}
+{"default":{"identifier":"default","description":"Default capabilities for OpenCodex Bar popover","local":true,"windows":["popover","onboarding"],"permissions":["core:default","opener:default"]}}

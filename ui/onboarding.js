@@ -1,6 +1,9 @@
 const { invoke } = window.__TAURI__.core;
 const { t, setLocale, translateBackendError } = window.I18N;
 
+const DEFAULT_HUB = "http://127.0.0.1:10100";
+const DEFAULT_PINNED = ["google-antigravity", "xai"];
+
 const PROVIDERS = [
   { id: "google-antigravity", name: "Antigravity", color: "#4285F4" },
   { id: "xai", name: "Grok", color: "#38BDF8" },
@@ -10,113 +13,209 @@ const PROVIDERS = [
   { id: "local-llm", name: "Local LLM", color: "#F59E0B" },
 ];
 
-let currentConfig = null;
-let hubConnected = false;
+const CONNECTION_FIELDS = ["ob-hub", "ob-read-key", "ob-cf-id", "ob-cf-secret"];
 
-function updateFinishButton() {
-  const btn = document.getElementById("btn-finish");
-  btn.disabled = !hubConnected;
-  btn.textContent = hubConnected ? t("onboarding.finish") : t("onboarding.requiredDisabled");
+const $ = (id) => document.getElementById(id);
+
+let currentConfig = null;
+// "pending" | "busy" | "done" | "error"
+let hubState = "pending";
+// Kept as a function so the message follows a language change.
+let hubMessage = () => "";
+// Bumped whenever a connection field changes, so a test result that
+// arrives for values no longer on screen is not shown as theirs.
+let fieldsRevision = 0;
+let closing = false;
+
+function applyAriaI18n() {
+  document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+    el.setAttribute("aria-label", t(el.dataset.i18nAria));
+  });
 }
 
-function setHubCheckState(state, msgText) {
-  const icon = document.getElementById("hub-check-icon");
-  const msg = document.getElementById("ob-conn-msg");
-  icon.className = `ob-check ${state}`;
-  icon.textContent = state === "done" ? "✓" : state === "error" ? "!" : "○";
-  msg.className = `ob-msg ${state === "done" ? "ok" : state === "error" ? "err" : ""}`;
-  msg.textContent = msgText || "";
-  hubConnected = state === "done";
-  updateFinishButton();
+function renderHubState() {
+  const connected = hubState === "done";
+  $("hub-check-icon").dataset.state = hubState;
+
+  const msg = $("ob-conn-msg");
+  const text = hubMessage();
+  msg.dataset.state = hubState;
+  msg.textContent = text;
+  msg.title = text;
+
+  $("btn-test-hub").disabled = hubState === "busy" || closing;
+
+  const finish = $("btn-finish");
+  finish.disabled = !connected || closing;
+  $("btn-finish-label").textContent = connected ? t("onboarding.finish") : t("onboarding.requiredDisabled");
+  $("btn-skip").disabled = closing;
+}
+
+function setHubState(state, message) {
+  hubState = state;
+  hubMessage = message || (() => "");
+  renderHubState();
+}
+
+function countAccounts(snapshot) {
+  return Object.values(snapshot?.providers || {}).reduce((sum, arr) => sum + (arr?.length || 0), 0);
+}
+
+function setCfOpen(open) {
+  $("btn-cf-toggle").setAttribute("aria-expanded", String(open));
+  $("ob-cf-fields").hidden = !open;
 }
 
 function renderPins(pinned) {
-  const grid = document.getElementById("ob-pin-toggles");
+  const grid = $("ob-pin-toggles");
   grid.innerHTML = "";
   for (const prov of PROVIDERS) {
-    const lbl = document.createElement("label");
-    lbl.className = "ob-pin-item";
+    const label = document.createElement("label");
+    label.className = "ob-pin";
+
     const cb = document.createElement("input");
     cb.type = "checkbox";
     cb.value = prov.id;
     cb.checked = pinned.includes(prov.id);
-    const span = document.createElement("span");
-    span.style.color = prov.color;
-    span.textContent = prov.name;
-    lbl.appendChild(cb);
-    lbl.appendChild(span);
-    grid.appendChild(lbl);
+
+    const dot = document.createElement("span");
+    dot.className = "ob-pin-dot";
+    dot.style.background = prov.color;
+
+    const name = document.createElement("span");
+    name.className = "ob-pin-name";
+    name.textContent = prov.name;
+
+    label.append(cb, dot, name);
+    grid.appendChild(label);
   }
 }
 
 function buildConfig(completed) {
   const checked = [...document.querySelectorAll("#ob-pin-toggles input:checked")].map((el) => el.value);
   return {
-    hubBase: document.getElementById("ob-hub").value.trim() || "http://127.0.0.1:10100",
-    pinned: checked.length ? checked : ["google-antigravity", "xai"],
+    hubBase: $("ob-hub").value.trim() || DEFAULT_HUB,
+    pinned: checked.length ? checked : DEFAULT_PINNED,
     refreshIntervalSec: currentConfig?.refreshIntervalSec || 60,
-    language: document.getElementById("ob-language").value || "auto",
+    language: $("ob-language").value || "auto",
     onboardingCompleted: completed,
-    readKey: document.getElementById("ob-read-key").value.trim(),
-    cfAccessClientId: document.getElementById("ob-cf-id").value.trim(),
-    cfAccessClientSecret: document.getElementById("ob-cf-secret").value.trim(),
+    readKey: $("ob-read-key").value.trim(),
+    cfAccessClientId: $("ob-cf-id").value.trim(),
+    cfAccessClientSecret: $("ob-cf-secret").value.trim(),
   };
 }
 
-document.getElementById("ob-language").onchange = async (e) => {
-  if (currentConfig) currentConfig.language = e.target.value;
-  await setLocale(e.target.value);
-  updateFinishButton();
-};
+// A passed test speaks for the values that were tested. Once any of them
+// changes, the step goes back to waiting until it is tested again.
+function invalidateConnection() {
+  fieldsRevision += 1;
+  if (hubState !== "pending") setHubState("pending");
+}
 
-document.getElementById("btn-local-preset").onclick = () => {
-  document.getElementById("ob-hub").value = "http://127.0.0.1:10100";
-};
-
-document.getElementById("btn-test-hub").onclick = async () => {
+async function testConnection() {
+  if (hubState === "busy" || closing) return;
   const nextCfg = buildConfig(false);
-  setHubCheckState("pending", t("settings.testing"));
+  const revision = fieldsRevision;
+  setHubState("busy", () => t("settings.testing"));
   try {
     const snap = await invoke("update_config", { config: nextCfg });
     currentConfig = nextCfg;
-    if (snap && snap.error) {
-      setHubCheckState("error", t("settings.errorPrefix", { err: translateBackendError(snap.error) }));
+    if (revision !== fieldsRevision) {
+      setHubState("pending");
+    } else if (snap && snap.error) {
+      const raw = snap.error;
+      setHubState("error", () => t("settings.errorPrefix", { err: translateBackendError(raw) }));
     } else {
-      const totalAccs = Object.values(snap?.providers || {}).reduce((sum, arr) => sum + (arr?.length || 0), 0);
-      setHubCheckState("done", t("onboarding.connectedCount", { count: totalAccs }));
+      const count = countAccounts(snap);
+      setHubState("done", () => t("onboarding.connectedCount", { count }));
     }
   } catch (e) {
-    setHubCheckState("error", translateBackendError(e));
+    if (revision !== fieldsRevision) setHubState("pending");
+    else setHubState("error", () => translateBackendError(e));
   }
+}
+
+async function saveAndClose() {
+  if (closing) return;
+  closing = true;
+  renderHubState();
+  const nextCfg = buildConfig(true);
+  try {
+    await invoke("update_config", { config: nextCfg });
+  } catch (_) {}
+  try {
+    await invoke("close_onboarding");
+  } finally {
+    closing = false;
+    renderHubState();
+  }
+}
+
+$("ob-language").onchange = async (e) => {
+  if (currentConfig) currentConfig.language = e.target.value;
+  await setLocale(e.target.value);
+  applyAriaI18n();
+  renderHubState();
 };
 
-document.getElementById("btn-skip").onclick = async () => {
-  const nextCfg = buildConfig(true);
-  try { await invoke("update_config", { config: nextCfg }); } catch (_) {}
-  await invoke("close_onboarding");
+$("btn-local-preset").onclick = () => {
+  const input = $("ob-hub");
+  if (input.value !== DEFAULT_HUB) {
+    input.value = DEFAULT_HUB;
+    invalidateConnection();
+  }
+  input.focus();
 };
 
-document.getElementById("btn-finish").onclick = async () => {
-  const nextCfg = buildConfig(true);
-  try { await invoke("update_config", { config: nextCfg }); } catch (_) {}
-  await invoke("close_onboarding");
+$("btn-cf-toggle").onclick = () => {
+  const open = $("btn-cf-toggle").getAttribute("aria-expanded") !== "true";
+  setCfOpen(open);
+  if (open) $("ob-cf-id").focus();
 };
+
+for (const id of CONNECTION_FIELDS) {
+  const input = $(id);
+  input.addEventListener("input", invalidateConnection);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      testConnection();
+    }
+  });
+}
+
+$("btn-test-hub").onclick = testConnection;
+$("btn-skip").onclick = saveAndClose;
+$("btn-finish").onclick = saveAndClose;
 
 async function init() {
-  const st = await invoke("get_state");
+  let st = {};
+  let initError = null;
+  try {
+    st = (await invoke("get_state")) || {};
+  } catch (e) {
+    initError = e;
+  }
   currentConfig = st.config || {};
+
   await setLocale(currentConfig.language || "auto");
-  document.getElementById("ob-language").value = currentConfig.language || "auto";
-  document.getElementById("ob-hub").value = currentConfig.hubBase || "http://127.0.0.1:10100";
-  document.getElementById("ob-read-key").value = currentConfig.readKey || "";
-  document.getElementById("ob-cf-id").value = currentConfig.cfAccessClientId || "";
-  document.getElementById("ob-cf-secret").value = currentConfig.cfAccessClientSecret || "";
-  renderPins(currentConfig.pinned || ["google-antigravity", "xai"]);
-  if (st.snapshot && !st.snapshot.error) {
-    const totalAccs = Object.values(st.snapshot.providers || {}).reduce((sum, arr) => sum + (arr?.length || 0), 0);
-    setHubCheckState("done", t("onboarding.connectedCount", { count: totalAccs }));
+  applyAriaI18n();
+
+  $("ob-language").value = currentConfig.language || "auto";
+  $("ob-hub").value = currentConfig.hubBase || DEFAULT_HUB;
+  $("ob-read-key").value = currentConfig.readKey || "";
+  $("ob-cf-id").value = currentConfig.cfAccessClientId || "";
+  $("ob-cf-secret").value = currentConfig.cfAccessClientSecret || "";
+  setCfOpen(Boolean(currentConfig.cfAccessClientId || currentConfig.cfAccessClientSecret));
+  renderPins(currentConfig.pinned || DEFAULT_PINNED);
+
+  if (initError) {
+    setHubState("error", () => translateBackendError(initError));
+  } else if (st.snapshot && !st.snapshot.error) {
+    const count = countAccounts(st.snapshot);
+    setHubState("done", () => t("onboarding.connectedCount", { count }));
   } else {
-    setHubCheckState("pending", "");
+    setHubState("pending");
   }
 }
 
