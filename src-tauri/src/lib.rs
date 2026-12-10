@@ -323,7 +323,7 @@ async fn resize_popover(app: AppHandle, height: f64) -> Result<(), String> {
         let old_pos = win.outer_position().ok();
         let old_size = win.outer_size().ok();
         let scale = win.scale_factor().unwrap_or(1.0);
-        let _ = win.set_size(tauri::LogicalSize::new(470.0, clamped));
+        let _ = win.set_size(tauri::LogicalSize::new(480.0, clamped));
         // If anchored in the lower half of the monitor (e.g. Windows bottom taskbar), keep bottom edge stable.
         if let (Some(pos), Some(sz)) = (old_pos, old_size) {
             if let Ok(Some(mon)) = win.current_monitor().or_else(|_| win.primary_monitor()) {
@@ -393,7 +393,7 @@ fn toggle_popover(
         if let Some((pos, rect_size)) = anchor {
             let scale = win.scale_factor().unwrap_or(1.0);
             let sz = win.outer_size().ok();
-            let win_w = sz.map(|s| s.width as f64).unwrap_or(470.0 * scale);
+            let win_w = sz.map(|s| s.width as f64).unwrap_or(480.0 * scale);
             let win_h = sz.map(|s| s.height as f64).unwrap_or(480.0 * scale);
             let gap = 6.0 * scale;
             let margin = 8.0 * scale;

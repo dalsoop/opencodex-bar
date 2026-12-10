@@ -17,7 +17,7 @@
         "label": "popover",
         "title": "OpenCodex Bar",
         "url": "index.html",
-        "width": 470,
+        "width": 480,
         "height": 480,
         "resizable": false,
         "decorations": false,

@@ -9,6 +9,10 @@
   "action.pinShow": "Pin to menu bar",
   "action.pinHide": "Hide from menu bar",
   "action.switchAccount": "Click to switch active account",
+  "action.switch": "Switch",
+  "section.providers": "Providers",
+  "section.accounts": "Accounts",
+  "status.active": "Active",
 
   "settings.hubServer": "Hub / Proxy Server",
   "settings.localPreset": "Local (127.0.0.1:10100)",

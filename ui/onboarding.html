@@ -22,10 +22,23 @@
 
     <section class="ob-step ob-welcome" data-step="1">
       <div class="ob-body">
-        <svg class="ob-symbol" viewBox="0 0 48 48" aria-hidden="true">
-          <rect x="8" y="11" width="32" height="6" rx="3" fill="#4285F4" />
-          <rect x="8" y="21" width="22" height="6" rx="3" fill="#D97757" />
-          <rect x="8" y="31" width="27" height="6" rx="3" fill="#10A37F" />
+        <svg class="ob-symbol" viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="ob-logo-b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#30333d" /><stop offset="1" stop-color="#121419" /></linearGradient>
+            <linearGradient id="ob-logo-s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".24" /><stop offset=".6" stop-color="#fff" stop-opacity="0" /></linearGradient>
+          </defs>
+          <rect width="64" height="64" rx="14.4" fill="url(#ob-logo-b)" />
+          <rect width="64" height="64" rx="14.4" fill="url(#ob-logo-s)" />
+          <rect x="12" y="12" width="40" height="10" rx="5" fill="#fff" fill-opacity=".09" />
+          <rect x="12" y="12" width="36" height="10" rx="5" fill="#4285F4" />
+          <rect x="12" y="12" width="36" height="10" rx="5" fill="url(#ob-logo-s)" />
+          <rect x="12" y="27" width="40" height="10" rx="5" fill="#fff" fill-opacity=".09" />
+          <rect x="12" y="27" width="26" height="10" rx="5" fill="#D97757" />
+          <rect x="12" y="27" width="26" height="10" rx="5" fill="url(#ob-logo-s)" />
+          <rect x="12" y="42" width="40" height="10" rx="5" fill="#fff" fill-opacity=".09" />
+          <rect x="12" y="42" width="16" height="10" rx="5" fill="#10A37F" />
+          <rect x="12" y="42" width="16" height="10" rx="5" fill="url(#ob-logo-s)" />
+          <rect x=".75" y=".75" width="62.5" height="62.5" rx="13.7" fill="none" stroke="rgba(255,255,255,.13)" stroke-width="1.5" />
         </svg>
         <h1 class="ob-title" data-i18n="app.title">OpenCodex Bar</h1>
         <p class="ob-tagline" data-i18n="onboarding.tagline">Hub quotas and account switching, right in your menu bar.</p>

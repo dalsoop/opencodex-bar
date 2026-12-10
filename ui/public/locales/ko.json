@@ -9,6 +9,10 @@
   "action.pinShow": "메뉴바에 고정",
   "action.pinHide": "메뉴바에서 숨기기",
   "action.switchAccount": "클릭하여 활성 계정으로 전환",
+  "action.switch": "전환",
+  "section.providers": "프로바이더",
+  "section.accounts": "계정",
+  "status.active": "사용 중",
 
   "settings.hubServer": "Hub / Proxy Server",
   "settings.localPreset": "Local (127.0.0.1:10100)",

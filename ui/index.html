@@ -3,29 +3,35 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>OpenCodex Bar</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <div id="shell" class="shell">
-      <header class="topbar">
+      <aside class="rail">
         <div class="brand">
-          <span class="dot-group">
-            <i style="background:#4285F4"></i>
-            <i style="background:#38BDF8"></i>
-            <i style="background:#D97757"></i>
-          </span>
+          <span id="brand-logo" class="brand-logo" aria-hidden="true"></span>
           <span class="title" data-i18n="app.title">OpenCodex Bar</span>
         </div>
-        <div class="top-actions">
-          <button id="btn-refresh" class="icon-btn" type="button" data-i18n-title="action.refresh" title="Refresh now">↻</button>
-          <button id="btn-settings" class="icon-btn" type="button" data-i18n-title="action.settings" title="Settings">⚙</button>
-        </div>
-      </header>
+        <span class="cap rail-cap" data-i18n="section.providers">Providers</span>
+        <nav id="rail-list" class="rail-list"></nav>
+        <div class="rail-sp"></div>
+        <button id="btn-refresh" class="rail-btn" type="button" data-i18n-title="action.refresh" title="Refresh now">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v2.8h-2.8" /></svg>
+          <span data-i18n="action.refresh">Refresh now</span>
+        </button>
+        <button id="btn-settings" class="rail-btn" type="button" aria-pressed="false">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1" /></svg>
+          <span data-i18n="action.settings">Settings</span>
+        </button>
+      </aside>
 
-      <main id="view-main" class="menu-list"></main>
+      <section class="pane">
+      <main id="view-main" class="detail"></main>
 
       <main id="view-settings" class="settings-view hidden">
+        <h1 class="settings-title" data-i18n="action.settings">Settings</h1>
         <div class="settings-card">
           <div class="section-label" data-i18n="settings.hubServer">Hub / Proxy Server</div>
           <div class="preset-row">
@@ -83,6 +89,7 @@
           <button id="btn-open-adv" class="footer-link" type="button" data-i18n="action.hubSettings">Hub Settings ↗</button>
         </div>
       </footer>
+      </section>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
