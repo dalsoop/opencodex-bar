@@ -25,15 +25,24 @@ android {
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
+    // Release signing: environment variables (CI or a secrets manager) win, then the
+    // git-ignored keystore.properties. With neither, the release APK is left unsigned.
+    val signingProps = Properties().apply {
+        val propFile = rootProject.file("keystore.properties")
+        if (propFile.exists()) propFile.inputStream().use { load(it) }
+    }
+    val ksFile = System.getenv("OPENCODEX_BAR_KEYSTORE_FILE") ?: signingProps.getProperty("storeFile")
+    val ksStorePassword = System.getenv("OPENCODEX_BAR_STORE_PASSWORD") ?: signingProps.getProperty("password")
+    val ksKeyPassword = System.getenv("OPENCODEX_BAR_KEY_PASSWORD") ?: signingProps.getProperty("password")
+    val ksAlias = System.getenv("OPENCODEX_BAR_KEY_ALIAS") ?: signingProps.getProperty("keyAlias")
+    val canSign = ksFile != null && ksStorePassword != null && ksKeyPassword != null && ksAlias != null
     signingConfigs {
         create("release") {
-            val propFile = rootProject.file("keystore.properties")
-            if (propFile.exists()) {
-                val props = Properties().apply { propFile.inputStream().use { load(it) } }
-                storeFile = file(props.getProperty("storeFile"))
-                storePassword = props.getProperty("password")
-                keyAlias = props.getProperty("keyAlias")
-                keyPassword = props.getProperty("password")
+            if (canSign) {
+                storeFile = file(ksFile!!)
+                storePassword = ksStorePassword
+                keyAlias = ksAlias
+                keyPassword = ksKeyPassword
             }
         }
     }
@@ -51,7 +60,7 @@ android {
             }
         }
         getByName("release") {
-            if (rootProject.file("keystore.properties").exists()) {
+            if (canSign) {
                 signingConfig = signingConfigs.getByName("release")
             }
             optimization {

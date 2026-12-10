@@ -195,7 +195,7 @@ npx tauri android build --apk --target aarch64
 npx tauri ios build
 ```
 
-To sign the Android release build, put `storeFile`, `keyAlias` and `password` in `src-tauri/gen/android/keystore.properties` (git-ignored). Without that file the APK is left unsigned.
+To sign the Android release build, set `OPENCODEX_BAR_KEYSTORE_FILE`, `OPENCODEX_BAR_KEY_ALIAS`, `OPENCODEX_BAR_STORE_PASSWORD` and `OPENCODEX_BAR_KEY_PASSWORD` in the environment, or put `storeFile`, `keyAlias` and `password` in `src-tauri/gen/android/keystore.properties` (git-ignored). With neither, the APK is left unsigned.
 
 On Linux, install the build dependencies first:
 
