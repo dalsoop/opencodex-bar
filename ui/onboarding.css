@@ -132,7 +132,7 @@ body[data-step="3"] .ob-progress li:nth-child(-n + 3) { background: var(--ink); 
 .ob-body {
   flex: 1;
   min-height: 0;
-  padding: 16px 56px 0;
+  padding: 12px 40px 0;
   display: flex;
   flex-direction: column;
 }
@@ -256,10 +256,14 @@ body[data-step="3"] .ob-progress li:nth-child(-n + 3) { background: var(--ink); 
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 10px;
+  margin-bottom: 12px;
 }
-.ob-step2-head .ob-heading { margin-bottom: 0; }
+.ob-step2-head .ob-heading {
+  margin-bottom: 0;
+  font-size: 18px;
+  white-space: nowrap;
+}
 
 .ob-seg {
   display: inline-flex;
@@ -297,25 +301,28 @@ body[data-step="3"] .ob-progress li:nth-child(-n + 3) { background: var(--ink); 
 }
 .ob-prompt-box {
   margin: 0;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--field-line);
   background: var(--field);
   color: var(--ink);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10.5px;
-  line-height: 1.45;
+  font-size: 10px;
+  line-height: 1.42;
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 140px;
+  max-height: 112px;
   overflow: auto;
   user-select: text;
 }
 .ob-agent-bar {
-  margin-top: 12px;
+  margin-top: 10px;
   display: flex;
   align-items: center;
   gap: 8px;
+}
+#pane-agent .ob-status {
+  margin-top: 10px;
 }
 
 .ob-label {

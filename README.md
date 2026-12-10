@@ -53,6 +53,10 @@ On Windows, SmartScreen may show a warning for the same reason; choose **More in
 
 The first time you open the app, a three-step setup window appears.
 
+<p align="center">
+  <img src="docs/screenshots/onboarding.png" alt="OpenCodex Bar setup wizard: AI Agent / Manual Hub connection and Menu Bar HUD provider selection" width="96%" />
+</p>
+
 **1. Agree and start.** Read the notice, tick the consent checkbox, and click **Get Started**.
 
 **2. Connect to your Hub.** Pick one of two ways:
