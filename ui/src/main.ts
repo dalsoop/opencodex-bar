@@ -1,5 +1,5 @@
 import { getLocale, setLocale, t, translateBackendError } from "./i18n";
-import { APP_LOGO_SVG, getProviderIconSvg } from "./icons";
+import { getProviderIconSvg } from "./icons";
 import {
   DEFAULT_HUB,
   DEFAULT_PINNED,
@@ -39,8 +39,8 @@ let settingsOpen = false;
 /** Provider shown in the detail pane. Set by a rail click, or latched from the first real snapshot. */
 let selectedProviderId: ProviderId | null = null;
 
-const NEUTRAL_GRAY = "#8E8E93";
-const DANGER_RED = "#FF3B30";
+/** Remaining quota at or below this is drawn in the "low" tone. */
+const LOW_PCT = 25;
 
 const STAR_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.9l1.85 3.86 4.2.57-3.07 2.94.76 4.2L8 11.42l-3.74 2.05.76-4.2L1.95 6.33l4.2-.57z"/></svg>';
@@ -48,6 +48,8 @@ const CHECK_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.6"/></svg>';
 
 type AccountStatus = "ok" | "paused" | "exhausted" | "reauth";
+/** Bar fill tone. Color carries quota health only, never provider identity. */
+type Tone = "ok" | "low" | "bad" | "off";
 
 interface AccountView {
   account: HubAccount;
@@ -84,25 +86,37 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 /** Inline SVG wrapper. Only static markup from this bundle is ever passed in. */
-function svgSpan(className: string, svg: string, color?: string): HTMLSpanElement {
+function svgSpan(className: string, svg: string): HTMLSpanElement {
   const span = el("span", className);
   span.setAttribute("aria-hidden", "true");
   span.innerHTML = svg;
-  if (color) span.style.color = color;
   return span;
 }
 
-function providerIcon(id: ProviderId, color: string): HTMLSpanElement {
-  return svgSpan("prov-ico", getProviderIconSvg(id), color);
+/** Monochrome provider mark: inherits the text color, muted when `live` is false. */
+function providerIcon(id: ProviderId, live = true): HTMLSpanElement {
+  return svgSpan(live ? "prov-ico" : "prov-ico off", getProviderIconSvg(id));
 }
 
-function bar(pct: number, color: string, className = ""): HTMLDivElement {
-  const track = el("div", className ? `bar ${className}` : "bar");
+function bar(pct: number, tone: Tone, className = ""): HTMLDivElement {
+  const track = el("div", className ? `bar ${tone} ${className}` : `bar ${tone}`);
   const fill = el("i");
   fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
-  fill.style.background = color;
   track.appendChild(fill);
   return track;
+}
+
+function quotaTone(rem: number | null): Tone {
+  if (rem === null || rem <= 0) return "off";
+  return rem <= LOW_PCT ? "low" : "ok";
+}
+
+/** Fill width and tone of an account's primary bar. Re-auth is a full red bar; unknown quota a full gray one. */
+function accountBar(view: AccountView): { pct: number; tone: Tone } {
+  if (view.status === "reauth") return { pct: 100, tone: "bad" };
+  if (view.status === "paused") return { pct: view.rem ?? 100, tone: "off" };
+  if (view.rem === null) return { pct: 100, tone: "off" };
+  return { pct: view.rem, tone: quotaTone(view.rem) };
 }
 
 function fitHeight(): void {
@@ -139,19 +153,6 @@ function viewAccounts(accs: readonly HubAccount[]): AccountView[] {
       canSwitch: accs.length > 1 && !account.active && status === "ok" && idSuffix.length >= 4,
     };
   });
-}
-
-/** The account a provider is summarized by: the active one, else the first usable, else the first. */
-function featuredAccount(views: readonly AccountView[]): AccountView | undefined {
-  return (
-    views.find((v) => v.account.active) ?? views.find((v) => isUsable(v.account)) ?? views[0]
-  );
-}
-
-function fillColor(view: AccountView | undefined, brand: string): string {
-  if (!view) return NEUTRAL_GRAY;
-  if (view.status === "reauth") return DANGER_RED;
-  return view.status === "ok" ? brand : NEUTRAL_GRAY;
 }
 
 function accountsOf(id: ProviderId): HubAccount[] {
@@ -194,7 +195,6 @@ function renderRail(ordered: readonly ProviderDef[], selected: ProviderDef | und
     const accs = accountsOf(prov.id);
     const views = viewAccounts(accs);
     const usable = accs.filter(isUsable).length;
-    const featured = featuredAccount(views);
     const isOn = !settingsOpen && prov.id === selected?.id;
 
     const item = el("button", isOn ? "ri on" : "ri");
@@ -205,12 +205,18 @@ function renderRail(ordered: readonly ProviderDef[], selected: ProviderDef | und
 
     const top = el("div", "ri-top");
     top.append(
-      providerIcon(prov.id, usable > 0 ? prov.color : NEUTRAL_GRAY),
+      providerIcon(prov.id, usable > 0),
       el("span", "ri-name ell", prov.name),
       el("b", "ri-ratio", `${usable}/${accs.length}`)
     );
-    const pct = featured?.status === "reauth" ? 100 : (featured?.rem ?? 0);
-    item.append(top, bar(pct, usable > 0 ? fillColor(featured, prov.color) : NEUTRAL_GRAY, "ri-bar"));
+    // One mini bar per account; a provider without accounts keeps a single empty track.
+    const bars = el("div", "ri-bars");
+    if (!views.length) bars.appendChild(bar(0, "off"));
+    for (const view of views) {
+      const { pct, tone } = accountBar(view);
+      bars.appendChild(bar(pct, tone, view.account.active ? "cur" : ""));
+    }
+    item.append(top, bars);
 
     item.onclick = () => selectProvider(prov.id);
     item.onkeydown = (ev) => {
@@ -242,40 +248,7 @@ function subWindowsOf(view: AccountView): SubWindowEntry[] {
   return out;
 }
 
-function renderHero(view: AccountView, prov: ProviderDef): HTMLElement[] {
-  const hero = el("div", "hero");
-  const big = el("strong", "hero-num");
-  if (view.status === "reauth") {
-    big.classList.add("txt", "bad");
-    big.textContent = t("status.reauth");
-  } else if (view.rem === null) {
-    big.classList.add("txt", "muted");
-    big.textContent = t("status.unknown");
-  } else {
-    big.append(String(view.rem), el("small", "", "%"));
-    if (view.status !== "ok") big.classList.add("muted");
-  }
-
-  const reset = view.resetAt ? fmtReset(view.resetAt) : "";
-  const state =
-    view.status === "paused"
-      ? t("status.paused")
-      : view.status === "exhausted"
-        ? t("status.exhausted")
-        : "";
-  const lines = [state, reset, view.label].filter(Boolean);
-  const side = el("div", "hero-reset");
-  if (lines.length) {
-    side.append(el("b", "", lines[0]));
-    if (lines.length > 1) side.append(lines.slice(1).join(" · "));
-  }
-  hero.append(big, side);
-
-  const pct = view.status === "reauth" ? 100 : (view.rem ?? 0);
-  return [hero, bar(pct, fillColor(view, prov.color), "main")];
-}
-
-function renderSubWindows(view: AccountView, prov: ProviderDef): HTMLElement | null {
+function renderSubWindows(view: AccountView): HTMLElement | null {
   const subs = subWindowsOf(view);
   if (!subs.length) return null;
   const grid = el("div", "wins");
@@ -285,7 +258,7 @@ function renderSubWindows(view: AccountView, prov: ProviderDef): HTMLElement | n
     const label = cw.displayLabel || cw.label || t("window.quota");
     const cells = [
       el("span", "win-label ell", label),
-      bar(rem ?? 0, dim ? NEUTRAL_GRAY : prov.color),
+      bar(rem ?? 0, view.status === "paused" ? "off" : quotaTone(rem)),
       el("b", "win-pct", rem !== null ? `${rem}%` : "–"),
       el("em", "win-reset", cw.resetAt ? fmtReset(cw.resetAt) : ""),
     ];
@@ -308,50 +281,62 @@ async function doSwitch(prov: ProviderId, idSuffix: string): Promise<void> {
   }
 }
 
-function renderAccountRow(view: AccountView, prov: ProviderDef): HTMLElement {
+function renderAccountCard(view: AccountView, prov: ProviderDef): HTMLElement {
   const isCur = Boolean(view.account.active);
-  const row = el(
+  const card = el(
     "div",
-    ["acct", isCur ? "cur" : "", view.status !== "ok" ? "dis" : "", view.canSwitch ? "can" : ""]
+    ["card", isCur ? "cur" : "", view.status !== "ok" ? "dis" : "", view.canSwitch ? "can" : ""]
       .filter(Boolean)
       .join(" ")
   );
 
-  const initial = (view.name.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase();
-  const who = el("span", "who");
-  who.append(el("span", "em ell", view.name));
-  const reset = view.status === "paused" || view.status === "reauth" ? "" : view.resetAt ? fmtReset(view.resetAt) : view.label;
-  const meta = [view.planTxt, isCur ? t("status.active") : "", reset].filter(Boolean).join(" · ");
-  if (meta) who.append(el("span", "meta ell", meta));
-  row.append(el("span", "av", initial), who);
+  const top = el("div", "card-top");
+  const dot = el("span", isCur ? "dot on" : "dot");
+  dot.setAttribute("aria-hidden", "true");
+  const name = el("span", "card-name ell", view.name);
+  name.title = isCur ? `${view.name} · ${t("status.active")}` : view.name;
+  top.append(dot, name);
+  if (view.planTxt) top.append(el("span", "badge", view.planTxt));
+  top.append(el("span", "card-sp"));
 
+  const reset = view.resetAt ? fmtReset(view.resetAt) : "";
   if (view.status === "ok") {
-    const pct = el("span", "pct", view.rem !== null ? `${view.rem}%` : t("status.unknown"));
-    if (view.rem === null) pct.classList.add("unknown");
-    row.append(pct);
+    const pct = el("b", "card-pct", view.rem !== null ? `${view.rem}%` : t("status.unknown"));
+    if (view.rem === null) pct.classList.add("muted");
+    if (view.label) pct.title = view.label;
+    top.append(pct);
+    if (reset) top.append(el("span", "card-reset", reset));
+  } else if (view.status === "exhausted") {
+    top.append(el("b", "card-pct bad", t("status.exhausted")));
+    if (reset) top.append(el("span", "card-reset", reset));
+  } else if (view.status === "reauth") {
+    top.append(el("b", "card-pct bad", t("status.reauth")));
   } else {
-    const key =
-      view.status === "reauth"
-        ? "status.reauth"
-        : view.status === "paused"
-          ? "status.paused"
-          : "status.exhausted";
-    row.append(el("span", view.status === "paused" ? "badge off" : "badge bad", t(key)));
+    top.append(el("b", "card-pct muted", t("status.paused")));
   }
 
   if (isCur) {
-    row.append(svgSpan("check", CHECK_SVG));
+    const check = svgSpan("check", CHECK_SVG);
+    check.title = t("status.active");
+    top.append(check);
   } else if (view.canSwitch) {
     // A real <button> keeps the switch reachable by Tab / Enter / Space; its click
-    // bubbles to the row, so the whole row is the pointer target.
+    // bubbles to the card, so the whole card is the pointer target.
     const go = el("button", "go", t("action.switch"));
     go.type = "button";
     go.title = t("action.switchAccount");
-    row.title = t("action.switchAccount");
-    row.onclick = () => void doSwitch(prov.id, view.idSuffix);
-    row.append(go);
+    card.title = t("action.switchAccount");
+    card.onclick = () => void doSwitch(prov.id, view.idSuffix);
+    top.append(go);
   }
-  return row;
+
+  const { pct, tone } = accountBar(view);
+  const main = bar(pct, tone, "main");
+  if (view.label) main.title = view.label;
+  card.append(top, main);
+  const wins = renderSubWindows(view);
+  if (wins) card.appendChild(wins);
+  return card;
 }
 
 function renderDetail(prov: ProviderDef | undefined): void {
@@ -369,18 +354,15 @@ function renderDetail(prov: ProviderDef | undefined): void {
   const accs = accountsOf(prov.id);
   const views = viewAccounts(accs);
   const usable = accs.filter(isUsable).length;
-  const featured = featuredAccount(views);
   const isPinned = (currentConfig?.pinned ?? []).includes(prov.id);
 
   const idrow = el("div", "idrow");
   idrow.append(
-    providerIcon(prov.id, usable > 0 ? prov.color : NEUTRAL_GRAY),
-    el("span", "id-name ell", featured?.name ?? prov.name)
+    providerIcon(prov.id, usable > 0),
+    el("span", "id-name ell", prov.name),
+    el("span", "id-count", t("status.usableCount", { usable, total: accs.length })),
+    el("span", "card-sp")
   );
-  if (featured) idrow.lastElementChild?.setAttribute("title", `${prov.name} · ${featured.name}`);
-  if (featured?.planTxt) {
-    idrow.append(el("span", featured.status === "ok" ? "badge plan" : "badge off", featured.planTxt));
-  }
   const star = el("button", isPinned ? "pin-star pinned" : "pin-star");
   star.type = "button";
   star.innerHTML = STAR_SVG;
@@ -394,25 +376,13 @@ function renderDetail(prov: ProviderDef | undefined): void {
   idrow.append(star);
   root.appendChild(idrow);
 
-  if (!featured) {
+  if (!views.length) {
     root.appendChild(el("div", "empty", t("status.noAccounts")));
     return;
   }
 
-  root.append(...renderHero(featured, prov));
-  const wins = renderSubWindows(featured, prov);
-  if (wins) root.appendChild(wins);
-
-  root.appendChild(el("hr"));
-  root.appendChild(
-    el(
-      "span",
-      "cap",
-      `${t("section.accounts")} · ${t("status.usableCount", { usable, total: accs.length })}`
-    )
-  );
-  const list = el("div", "acct-list");
-  for (const view of views) list.appendChild(renderAccountRow(view, prov));
+  const list = el("div", "cards");
+  for (const view of views) list.appendChild(renderAccountCard(view, prov));
   root.appendChild(list);
 }
 
@@ -456,7 +426,7 @@ function renderSettings(): void {
     cb.type = "checkbox";
     cb.value = prov.id;
     cb.checked = (currentConfig.pinned ?? []).includes(prov.id);
-    lbl.append(cb, providerIcon(prov.id, prov.color), el("span", "ell", prov.name));
+    lbl.append(cb, providerIcon(prov.id), el("span", "ell", prov.name));
     grid.appendChild(lbl);
   }
 }
@@ -552,7 +522,6 @@ byId<HTMLButtonElement>("btn-open-adv").onclick = () => {
 };
 
 async function init(): Promise<void> {
-  byId<HTMLElement>("brand-logo").innerHTML = APP_LOGO_SVG;
   const st = await getState();
   currentConfig = st.config;
   currentSnapshot = st.snapshot;
