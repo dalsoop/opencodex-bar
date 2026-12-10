@@ -80,16 +80,16 @@ pub fn render_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
 
 #[cfg(target_os = "macos")]
 fn render_wide_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
-    let col_w: i32 = 38;
-    let col_gap: i32 = 6;
+    let col_w: i32 = 28;
+    let col_gap: i32 = 4;
     let n = slots.len().max(1) as i32;
     let total_w = n * col_w + (n - 1) * col_gap;
-    let w = (total_w + 6) as usize;
+    let w = (total_w + 4) as usize;
     let h: usize = 38;
     let mut buf = vec![0u8; w * h * 4];
 
     let left_x = (w as i32 - total_w) / 2;
-    let bar_w = 34;
+    let bar_w = 24;
     let bar_h = 8;
     let sx = 3;
     let sy = 3;
