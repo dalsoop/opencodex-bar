@@ -52,27 +52,29 @@ npx tauri build
 2. Enter your **Hub URL** (e.g. `http://127.0.0.1:10100` or your reverse-proxy URL) and **Hub Read Key** (plus optional Cloudflare Access credentials), then click **Test & Continue**.
 3. Pick the providers to pin in your menu-bar HUD and click **Finish & Open HUD**.
 
-### 3. Headless / AI-Agent Setup (`config.json`)
-To pre-configure OpenCodex Bar without using the GUI (e.g. via dotfiles or an AI coding agent), write `config.json` with `0600` permissions:
+### 3. Official CLI & AI-Agent Setup (App Interop Contract)
+AI agents and scripts should configure and inspect OpenCodex Bar through its built-in CLI (sharing the exact same Rust Core, validation, `0600` persistence, and secret redaction as the GUI):
 
-- **macOS**: `~/Library/Application Support/opencodex-bar/config.json`
-- **Linux**: `~/.config/opencodex-bar/config.json`
-- **Windows**: `%APPDATA%\opencodex-bar\config.json`
+```bash
+# macOS binary path (Linux: `opencodex-bar`, Windows: `opencodex-bar.exe`)
+BIN="/Applications/OpenCodex Bar.app/Contents/MacOS/opencodex-bar"
 
-```json
-{
-  "hubBase": "https://opencodex.example.com",
-  "pinned": ["google-antigravity", "xai", "anthropic"],
-  "refreshIntervalSec": 60,
-  "language": "auto",
-  "onboardingCompleted": true,
-  "readKey": "your-hub-read-key",
-  "cfAccessClientId": "",
-  "cfAccessClientSecret": ""
-}
+# 1. Discover CLI surface
+"$BIN" capabilities --json
+
+# 2. Configure, test live connection, and save (exit 0 on success, 64 on usage error, 1 on failure)
+"$BIN" setup --hub "https://opencodex.example.com" --read-key "your-hub-read-key" --json
+# Supports: --cf-id, --cf-secret, --pinned google-antigravity,xai, --lang auto|en|ko, --interval 60, --dry-run
+
+# 3. Diagnostics (doctor/v1 JSON protocol) & status
+"$BIN" doctor --json
+"$BIN" status --json
+
+# 4. Switch active Hub account
+"$BIN" switch --provider anthropic --suffix a1b2 --json
 ```
 
-*(Optional SOPS)* Leave `readKey` blank and pass `OPENCODEX_BAR_SOPS_FILE` + `OPENCODEX_BAR_SOPS_KEY_FILE` (e.g. `open -n --env OPENCODEX_BAR_SOPS_FILE=... --env OPENCODEX_BAR_SOPS_KEY_FILE=... "/Applications/OpenCodex Bar.app"` on macOS).
+*(Optional SOPS)* Leave `--read-key` blank and pass `OPENCODEX_BAR_SOPS_FILE` + `OPENCODEX_BAR_SOPS_KEY_FILE`.
 
 ---
 

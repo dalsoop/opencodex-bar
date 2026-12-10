@@ -22,6 +22,7 @@ const $ = (id) => document.getElementById(id);
 let currentConfig = null;
 let snapshot = null;
 let configPathStr = "";
+let exePathStr = "";
 let step = 1;
 let setupMode = "agent";
 let agentPollTimer = null;
@@ -51,11 +52,11 @@ function renderLang() {
 }
 
 function buildAgentPrompt() {
-  const p = configPathStr || "~/Library/Application Support/opencodex-bar/config.json";
+  const bin = exePathStr || "/Applications/OpenCodex Bar.app/Contents/MacOS/opencodex-bar";
   if (getLocale() === "ko") {
-    return `OpenCodex Bar를 내 OpenCodex Hub에 연결해줘.\n설정 파일: ${p}\n내 Hub 주소와 Read Key(필요시 CF Access)를 찾아 아래 JSON으로 저장(권한 600)해줘:\n{"hubBase":"https://...","readKey":"...","onboardingCompleted":true}`;
+    return `OpenCodex Bar 공식 CLI로 내 OpenCodex Hub에 연결해줘 (config.json 직접 수정 금지).\n1) "${bin}" capabilities --json\n2) 내 Hub 주소와 Read Key(필요시 --cf-id/--cf-secret)를 찾아 실행:\n   "${bin}" setup --hub "<URL>" --read-key "<KEY>" --json\n3) "${bin}" doctor --json 으로 연결 확인`;
   }
-  return `Connect OpenCodex Bar to my OpenCodex Hub.\nConfig file: ${p}\nFind my Hub URL and Read Key (and CF Access if used), then write this JSON (mode 0600):\n{"hubBase":"https://...","readKey":"...","onboardingCompleted":true}`;
+  return `Connect OpenCodex Bar to my OpenCodex Hub using its official CLI (do not edit config.json directly).\n1) "${bin}" capabilities --json\n2) Find my Hub URL and Read Key (plus --cf-id/--cf-secret if used) and run:\n   "${bin}" setup --hub "<URL>" --read-key "<KEY>" --json\n3) Verify with "${bin}" doctor --json`;
 }
 
 function renderAgentPane() {
@@ -92,6 +93,7 @@ async function pollAgentConfig(manualTrigger = false) {
   try {
     const res = await invoke("reload_config_and_refresh");
     if (res?.configPath) configPathStr = res.configPath;
+    if (res?.exePath) exePathStr = res.exePath;
     if (res?.config) currentConfig = res.config;
     const snap = res?.snapshot;
     if (snap && !snap.error) {
@@ -448,6 +450,7 @@ async function init() {
   }
   currentConfig = st.config || {};
   if (st.configPath) configPathStr = st.configPath;
+  if (st.exePath) exePathStr = st.exePath;
   if (st.snapshot && !st.snapshot.error) snapshot = st.snapshot;
 
   await applyLocale(currentConfig.language || "auto");

@@ -1,3 +1,4 @@
+mod cli;
 mod hub;
 mod tray_icon;
 
@@ -166,20 +167,28 @@ async fn reload_config_and_refresh(
     } else {
         None
     };
+    let exe_path = std::env::current_exe()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|_| "opencodex-bar".to_string());
     Ok(serde_json::json!({
         "config": cfg,
         "snapshot": snap,
         "configPath": hub::config_path().to_string_lossy(),
+        "exePath": exe_path,
     }))
 }
 
 #[tauri::command]
 async fn get_state(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let guard = state.lock().await;
+    let exe_path = std::env::current_exe()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|_| "opencodex-bar".to_string());
     Ok(serde_json::json!({
         "config": guard.config,
         "snapshot": guard.snapshot,
         "configPath": hub::config_path().to_string_lossy(),
+        "exePath": exe_path,
     }))
 }
 
@@ -359,6 +368,9 @@ fn toggle_popover(app: &AppHandle, click_pos: Option<PhysicalPosition<f64>>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if let Some(code) = cli::maybe_run_cli() {
+        std::process::exit(code);
+    }
     let cfg = load_config();
     let shared: AppState = Arc::new(Mutex::new(SharedState {
         config: cfg.clone(),
