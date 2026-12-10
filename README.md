@@ -48,12 +48,31 @@ npx tauri build
 > ```
 
 ### 2. Connect to Your Hub
-1. Launch **OpenCodex Bar** and click the tray icon → **`⚙` (Settings)**.
-2. Enter your **Hub URL** (e.g. `http://127.0.0.1:10100` or your reverse-proxy URL) and **Hub Read Key** (plus Cloudflare Access client credentials if your Hub is behind CF Access).
-3. Click **Save & Test Connection**.
-4. Use `★` / `☆` next to any provider to customize your menu-bar HUD, and click any `○` account row to switch active accounts.
+1. Launch **OpenCodex Bar** — on first run, the **3-step Setup Wizard** opens automatically (re-open anytime from `⚙ Settings → Setup Wizard`).
+2. Enter your **Hub URL** (e.g. `http://127.0.0.1:10100` or your reverse-proxy URL) and **Hub Read Key** (plus optional Cloudflare Access credentials), then click **Test & Continue**.
+3. Pick the providers to pin in your menu-bar HUD and click **Finish & Open HUD**.
 
-*(Optional)* For automated setups, credentials can also be loaded via SOPS by setting `OPENCODEX_BAR_SOPS_FILE` and `OPENCODEX_BAR_SOPS_KEY_FILE`.
+### 3. Headless / AI-Agent Setup (`config.json`)
+To pre-configure OpenCodex Bar without using the GUI (e.g. via dotfiles or an AI coding agent), write `config.json` with `0600` permissions:
+
+- **macOS**: `~/Library/Application Support/opencodex-bar/config.json`
+- **Linux**: `~/.config/opencodex-bar/config.json`
+- **Windows**: `%APPDATA%\opencodex-bar\config.json`
+
+```json
+{
+  "hubBase": "https://opencodex.example.com",
+  "pinned": ["google-antigravity", "xai", "anthropic"],
+  "refreshIntervalSec": 60,
+  "language": "auto",
+  "onboardingCompleted": true,
+  "readKey": "your-hub-read-key",
+  "cfAccessClientId": "",
+  "cfAccessClientSecret": ""
+}
+```
+
+*(Optional SOPS)* Leave `readKey` blank and pass `OPENCODEX_BAR_SOPS_FILE` + `OPENCODEX_BAR_SOPS_KEY_FILE` (e.g. `open -n --env OPENCODEX_BAR_SOPS_FILE=... --env OPENCODEX_BAR_SOPS_KEY_FILE=... "/Applications/OpenCodex Bar.app"` on macOS).
 
 ---
 
