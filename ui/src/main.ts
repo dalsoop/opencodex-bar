@@ -39,17 +39,14 @@ let settingsOpen = false;
 /** Provider shown in the detail pane. Set by a rail click, or latched from the first real snapshot. */
 let selectedProviderId: ProviderId | null = null;
 
-/** Remaining quota at or below this is drawn in the "low" tone. */
-const LOW_PCT = 25;
-
 const STAR_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.9l1.85 3.86 4.2.57-3.07 2.94.76 4.2L8 11.42l-3.74 2.05.76-4.2L1.95 6.33l4.2-.57z"/></svg>';
 const CHECK_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.6"/></svg>';
 
 type AccountStatus = "ok" | "paused" | "exhausted" | "reauth";
-/** Bar fill tone. Color carries quota health only, never provider identity. */
-type Tone = "ok" | "low" | "bad" | "off";
+/** Bar fill tone: `brand` is the provider's own color (usable quota), `bad` re-auth red, `off` muted gray. */
+type Tone = "brand" | "bad" | "off";
 
 interface AccountView {
   account: HubAccount;
@@ -98,8 +95,10 @@ function providerIcon(id: ProviderId, live = true): HTMLSpanElement {
   return svgSpan(live ? "prov-ico" : "prov-ico off", getProviderIconSvg(id));
 }
 
-function bar(pct: number, tone: Tone, className = ""): HTMLDivElement {
+/** Progress bar. The fill is the only place a provider's brand color appears. */
+function bar(pct: number, tone: Tone, brand: string, className = ""): HTMLDivElement {
   const track = el("div", className ? `bar ${tone} ${className}` : `bar ${tone}`);
+  if (tone === "brand") track.style.setProperty("--brand", brand);
   const fill = el("i");
   fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
   track.appendChild(fill);
@@ -108,7 +107,7 @@ function bar(pct: number, tone: Tone, className = ""): HTMLDivElement {
 
 function quotaTone(rem: number | null): Tone {
   if (rem === null || rem <= 0) return "off";
-  return rem <= LOW_PCT ? "low" : "ok";
+  return "brand";
 }
 
 /** Fill width and tone of an account's primary bar. Re-auth is a full red bar; unknown quota a full gray one. */
@@ -211,10 +210,10 @@ function renderRail(ordered: readonly ProviderDef[], selected: ProviderDef | und
     );
     // One mini bar per account; a provider without accounts keeps a single empty track.
     const bars = el("div", "ri-bars");
-    if (!views.length) bars.appendChild(bar(0, "off"));
+    if (!views.length) bars.appendChild(bar(0, "off", prov.color));
     for (const view of views) {
       const { pct, tone } = accountBar(view);
-      bars.appendChild(bar(pct, tone, view.account.active ? "cur" : ""));
+      bars.appendChild(bar(pct, tone, prov.color, view.account.active ? "cur" : ""));
     }
     item.append(top, bars);
 
@@ -248,7 +247,7 @@ function subWindowsOf(view: AccountView): SubWindowEntry[] {
   return out;
 }
 
-function renderSubWindows(view: AccountView): HTMLElement | null {
+function renderSubWindows(view: AccountView, prov: ProviderDef): HTMLElement | null {
   const subs = subWindowsOf(view);
   if (!subs.length) return null;
   const grid = el("div", "wins");
@@ -258,7 +257,7 @@ function renderSubWindows(view: AccountView): HTMLElement | null {
     const label = cw.displayLabel || cw.label || t("window.quota");
     const cells = [
       el("span", "win-label ell", label),
-      bar(rem ?? 0, view.status === "paused" ? "off" : quotaTone(rem)),
+      bar(rem ?? 0, view.status === "paused" ? "off" : quotaTone(rem), prov.color),
       el("b", "win-pct", rem !== null ? `${rem}%` : "–"),
       el("em", "win-reset", cw.resetAt ? fmtReset(cw.resetAt) : ""),
     ];
@@ -331,10 +330,10 @@ function renderAccountCard(view: AccountView, prov: ProviderDef): HTMLElement {
   }
 
   const { pct, tone } = accountBar(view);
-  const main = bar(pct, tone, "main");
+  const main = bar(pct, tone, prov.color, "main");
   if (view.label) main.title = view.label;
   card.append(top, main);
-  const wins = renderSubWindows(view);
+  const wins = renderSubWindows(view, prov);
   if (wins) card.appendChild(wins);
   return card;
 }

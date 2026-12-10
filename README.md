@@ -79,6 +79,7 @@ Download the file for your system from the [latest release](https://github.com/d
 | 🍎 macOS (Apple Silicon) | `OpenCodex-Bar_<version>_aarch64.dmg` |
 | 🪟 Windows | `OpenCodex-Bar_<version>_x64-setup.exe` (or the `.msi`) |
 | 🐧 Linux (Debian / Ubuntu) | `OpenCodex-Bar_<version>_amd64.deb` |
+| 🤖 Android (arm64) | `OpenCodex-Bar_<version>_arm64.apk` |
 
 > **macOS: one extra step.** The app is not signed by Apple, so macOS refuses to open it at first. After dragging it into Applications, run this once in Terminal, then open the app:
 >
@@ -87,6 +88,8 @@ Download the file for your system from the [latest release](https://github.com/d
 > ```
 
 On Windows, SmartScreen may show a warning for the same reason; choose **More info → Run anyway**.
+
+On Android, allow installing from your browser or file manager when asked. The phone app has no menu bar: it opens straight to the same provider and account view. Enter your Hub address and Read Key under **⚙ Settings**; the Hub must be reachable from the phone, so `127.0.0.1` will not work there. iOS has no download yet and builds from source (see below).
 
 ## 🚀 First Run
 
@@ -184,6 +187,15 @@ npx tauri build --bundles app,dmg
 # Windows (.msi / .exe) and Linux (.deb / .AppImage)
 npx tauri build
 ```
+
+Phones (needs the Android SDK + NDK, or Xcode with an Apple development team):
+
+```bash
+npx tauri android build --apk --target aarch64
+npx tauri ios build
+```
+
+To sign the Android release build, put `storeFile`, `keyAlias` and `password` in `src-tauri/gen/android/keystore.properties` (git-ignored). Without that file the APK is left unsigned.
 
 On Linux, install the build dependencies first:
 

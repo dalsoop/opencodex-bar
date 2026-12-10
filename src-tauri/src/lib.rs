@@ -1,27 +1,44 @@
+#[cfg(desktop)]
 mod cli;
 mod hub;
+#[cfg(desktop)]
 mod tray_icon;
 
 use hub::{
-    fetch_hub_snapshot, is_usable, load_config, primary_remaining, resolve_creds, save_config,
-    switch_hub_account, AppConfig, HubSnapshot, ResolvedCreds,
+    fetch_hub_snapshot, load_config, resolve_creds, save_config, switch_hub_account, AppConfig,
+    HubSnapshot, ResolvedCreds,
 };
-use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(desktop)]
+use hub::{is_usable, primary_remaining};
+#[cfg(desktop)]
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+#[cfg(desktop)]
 use std::time::{SystemTime, UNIX_EPOCH};
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem};
+#[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, State};
+#[cfg(desktop)]
+use tauri::{PhysicalPosition, PhysicalSize, WindowEvent};
 use tokio::sync::Mutex;
+#[cfg(desktop)]
 use tray_icon::{render_tray_image, BarSlot};
 
+#[cfg(desktop)]
 const TRAY_ID: &str = "opencodex-bar-tray";
+#[cfg(desktop)]
 const BLUR_TOGGLE_GUARD_MS: u64 = 280;
+#[cfg(desktop)]
 const SHOW_FOCUS_GRACE_MS: u64 = 150;
 
+#[cfg(desktop)]
 static LAST_BLUR_HIDE_MS: AtomicU64 = AtomicU64::new(0);
+#[cfg(desktop)]
 static LAST_SHOWN_MS: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(desktop)]
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -37,6 +54,7 @@ struct SharedState {
 
 type AppState = Arc<Mutex<SharedState>>;
 
+#[cfg(desktop)]
 fn resolve_lang(pref: &str) -> &'static str {
     match pref.trim().to_ascii_lowercase().as_str() {
         "ko" => "ko",
@@ -57,6 +75,7 @@ fn resolve_lang(pref: &str) -> &'static str {
     }
 }
 
+#[cfg(desktop)]
 fn build_tray_menu(app: &AppHandle, lang: &str) -> tauri::Result<Menu<tauri::Wry>> {
     let (open_lbl, refresh_lbl, quit_lbl) = match lang {
         "ko" => ("OpenCodex Bar 열기", "지금 새로고침", "종료"),
@@ -68,6 +87,7 @@ fn build_tray_menu(app: &AppHandle, lang: &str) -> tauri::Result<Menu<tauri::Wry
     Menu::with_items(app, &[&open_item, &refresh_item, &quit_item])
 }
 
+#[cfg(desktop)]
 const DYNAMIC_PALETTE: [(u8, u8, u8); 8] = [
     (245, 158, 11), // amber
     (236, 72, 153), // pink
@@ -79,6 +99,7 @@ const DYNAMIC_PALETTE: [(u8, u8, u8); 8] = [
     (139, 92, 246), // violet
 ];
 
+#[cfg(desktop)]
 fn fnv1a_32(input: &str) -> u32 {
     let mut h: u32 = 2166136261;
     for b in input.bytes() {
@@ -88,6 +109,7 @@ fn fnv1a_32(input: &str) -> u32 {
     h
 }
 
+#[cfg(desktop)]
 fn brand_rgb(pid: &str) -> (u8, u8, u8) {
     match pid.to_ascii_lowercase().as_str() {
         "google-antigravity" | "gemini" | "google-gemini" => (66, 133, 244),
@@ -102,6 +124,7 @@ fn brand_rgb(pid: &str) -> (u8, u8, u8) {
     }
 }
 
+#[cfg(desktop)]
 fn provider_display_name(pid: &str) -> String {
     match pid.to_ascii_lowercase().as_str() {
         "google-antigravity" => "Antigravity".to_string(),
@@ -136,6 +159,11 @@ fn provider_display_name(pid: &str) -> String {
     }
 }
 
+/// Mobile has no tray; the webview renders everything from `snapshot-updated`.
+#[cfg(mobile)]
+fn update_tray(_app: &AppHandle, _cfg: &AppConfig, _snap: Option<&HubSnapshot>) {}
+
+#[cfg(desktop)]
 fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
     let mut slots = Vec::new();
     let mut tip_parts = Vec::new();
@@ -215,6 +243,7 @@ async fn reload_config_and_refresh(
         guard.config = cfg.clone();
         guard.creds = creds.clone();
     }
+    #[cfg(desktop)]
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         if let Ok(menu) = build_tray_menu(&app, resolve_lang(&cfg.language)) {
             let _ = tray.set_menu(Some(menu));
@@ -286,6 +315,7 @@ async fn update_config(
         guard.config = config.clone();
         guard.creds = resolve_creds(&config);
     }
+    #[cfg(desktop)]
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         if let Ok(menu) = build_tray_menu(&app, resolve_lang(&config.language)) {
             let _ = tray.set_menu(Some(menu));
@@ -294,6 +324,14 @@ async fn update_config(
     Ok(refresh_inner(&app, &state).await)
 }
 
+// Single full-screen webview on mobile: nothing to open, close or resize.
+#[cfg(mobile)]
+#[tauri::command]
+async fn open_onboarding(_app: AppHandle) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 async fn open_onboarding(app: AppHandle) -> Result<(), String> {
     if let Some(pop) = app.get_webview_window("popover") {
@@ -308,6 +346,14 @@ async fn open_onboarding(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+// Single full-screen webview on mobile: nothing to open, close or resize.
+#[cfg(mobile)]
+#[tauri::command]
+async fn close_onboarding(_app: AppHandle) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 async fn close_onboarding(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("onboarding") {
@@ -316,22 +362,28 @@ async fn close_onboarding(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+// Single full-screen webview on mobile: nothing to open, close or resize.
+#[cfg(mobile)]
+#[tauri::command]
+async fn resize_popover(_app: AppHandle, _height: f64) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 async fn resize_popover(app: AppHandle, height: f64) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("popover") {
-        let clamped = height.clamp(220.0, 780.0);
+        let clamped = height.clamp(320.0, 820.0);
         let old_pos = win.outer_position().ok();
         let old_size = win.outer_size().ok();
         let scale = win.scale_factor().unwrap_or(1.0);
-        let _ = win.set_size(tauri::LogicalSize::new(480.0, clamped));
-        // If anchored in the lower half of the monitor (e.g. Windows bottom taskbar), keep bottom edge stable.
-        if let (Some(pos), Some(sz)) = (old_pos, old_size) {
-            if let Ok(Some(mon)) = win.current_monitor().or_else(|_| win.primary_monitor()) {
-                let mp = mon.position();
-                let ms = mon.size();
-                let mid_y = mp.y as f64 + ms.height as f64 / 2.0;
-                let center_y = pos.y as f64 + sz.height as f64 / 2.0;
-                if center_y > mid_y {
+        let _ = win.set_size(tauri::LogicalSize::new(560.0, clamped));
+        // Above a bottom tray the popover grows upward: keep its bottom edge where it was.
+        if ANCHORED_BOTTOM.load(Ordering::Relaxed) {
+            if let (Some(pos), Some(sz)) = (old_pos, old_size) {
+                if let Ok(Some(mon)) = win.current_monitor() {
+                    let mp = mon.position();
+                    let ms = mon.size();
                     let new_h = (clamped * scale).round() as i32;
                     let bottom = pos.y + sz.height as i32;
                     let margin = (8.0 * scale).round() as i32;
@@ -368,11 +420,84 @@ async fn toggle_pin(
     Ok(cfg)
 }
 
-fn toggle_popover(
-    app: &AppHandle,
-    anchor: Option<(PhysicalPosition<f64>, Option<PhysicalSize<f64>>)>,
-    from_tray_click: bool,
-) {
+#[cfg(desktop)]
+type TrayAnchor = (PhysicalPosition<f64>, Option<PhysicalSize<f64>>);
+
+/// Where the tray icon was at the last click, for opens that carry no position (tray menu "Open").
+#[cfg(desktop)]
+static LAST_ANCHOR: std::sync::Mutex<Option<TrayAnchor>> = std::sync::Mutex::new(None);
+/// Whether the popover hangs above a bottom tray (Windows taskbar) and so grows upward.
+#[cfg(desktop)]
+static ANCHORED_BOTTOM: AtomicBool = AtomicBool::new(false);
+
+/// Divisor from a monitor's physical pixels to the units its global coordinates are uniform in.
+/// macOS lays screens out in points, so "physical" values are points times that screen's own
+/// scale and two screens of different density overlap in pixel space. Elsewhere pixels are global.
+#[cfg(desktop)]
+fn layout_div(scale: f64) -> f64 {
+    if cfg!(target_os = "macos") {
+        scale
+    } else {
+        1.0
+    }
+}
+
+#[cfg(desktop)]
+fn place_popover(win: &tauri::WebviewWindow, (pos, rect_size): TrayAnchor) {
+    let (ax, top, bottom) = match rect_size {
+        Some(rs) => (pos.x + rs.width / 2.0, pos.y, pos.y + rs.height),
+        None => (pos.x, pos.y, pos.y),
+    };
+    let mid = (top + bottom) / 2.0;
+
+    // The tray's monitor is the one that contains the anchor when both are read at that monitor's scale.
+    let mons = win.available_monitors().unwrap_or_default();
+    let mon = mons
+        .iter()
+        .find(|m| {
+            let k = layout_div(m.scale_factor());
+            let (mx, my) = (m.position().x as f64 / k, m.position().y as f64 / k);
+            let (mw, mh) = (m.size().width as f64 / k, m.size().height as f64 / k);
+            let (x, y) = (ax / k, mid / k);
+            x >= mx && x <= mx + mw && y >= my && y <= my + mh
+        })
+        .cloned()
+        .or_else(|| win.primary_monitor().ok().flatten());
+    let Some(mon) = mon else { return };
+
+    let k = layout_div(mon.scale_factor());
+    // Points on macOS, pixels elsewhere.
+    let px = mon.scale_factor() / k;
+    let (gap, margin) = (6.0 * px, 8.0 * px);
+    let (mx, my) = (mon.position().x as f64 / k, mon.position().y as f64 / k);
+    let (mw, mh) = (mon.size().width as f64 / k, mon.size().height as f64 / k);
+    let (ax, top, bottom) = (ax / k, top / k, bottom / k);
+
+    // The window's own size is reported at the scale of the screen it was last on.
+    let win_scale = win.scale_factor().unwrap_or(1.0);
+    let (win_w, win_h) = win
+        .outer_size()
+        .map(|s| (s.width as f64 / win_scale * px, s.height as f64 / win_scale * px))
+        .unwrap_or((560.0 * px, 520.0 * px));
+
+    let below_tray = top <= my + mh / 2.0;
+    ANCHORED_BOTTOM.store(!below_tray, Ordering::Relaxed);
+    let min_x = mx + margin;
+    let max_x = (mx + mw - win_w - margin).max(min_x);
+    let min_y = my + margin;
+    let max_y = (my + mh - win_h - margin).max(min_y);
+    let x = (ax - win_w / 2.0).clamp(min_x, max_x);
+    let y = if below_tray { bottom + gap } else { top - win_h - gap }.clamp(min_y, max_y);
+
+    if cfg!(target_os = "macos") {
+        let _ = win.set_position(tauri::LogicalPosition::new(x, y));
+    } else {
+        let _ = win.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
+    }
+}
+
+#[cfg(desktop)]
+fn toggle_popover(app: &AppHandle, anchor: Option<TrayAnchor>, from_tray_click: bool) {
     if let Some(win) = app.get_webview_window("popover") {
         let now = now_ms();
         if win.is_visible().unwrap_or(false) {
@@ -390,55 +515,20 @@ fn toggle_popover(
                 return;
             }
         }
-        if let Some((pos, rect_size)) = anchor {
-            let scale = win.scale_factor().unwrap_or(1.0);
-            let sz = win.outer_size().ok();
-            let win_w = sz.map(|s| s.width as f64).unwrap_or(480.0 * scale);
-            let win_h = sz.map(|s| s.height as f64).unwrap_or(480.0 * scale);
-            let gap = 6.0 * scale;
-            let margin = 8.0 * scale;
-
-            let (anchor_x, top_y, bottom_y) = match rect_size {
-                Some(rs) => (pos.x + rs.width / 2.0, pos.y, pos.y + rs.height),
-                None => (pos.x, pos.y, pos.y),
-            };
-
-            let mon_bounds = win
-                .available_monitors()
-                .ok()
-                .and_then(|mons| {
-                    mons.into_iter().find(|m| {
-                        let mp = m.position();
-                        let ms = m.size();
-                        anchor_x >= mp.x as f64
-                            && anchor_x <= (mp.x as f64 + ms.width as f64)
-                            && top_y >= mp.y as f64
-                            && top_y <= (mp.y as f64 + ms.height as f64)
-                    })
-                })
-                .or_else(|| win.current_monitor().ok().flatten())
-                .or_else(|| win.primary_monitor().ok().flatten());
-
-            let (x, y) = if let Some(mon) = mon_bounds {
-                let mp = mon.position();
-                let ms = mon.size();
-                let min_x = mp.x as f64 + margin;
-                let max_x = (mp.x as f64 + ms.width as f64 - win_w - margin).max(min_x);
-                let min_y = mp.y as f64 + margin;
-                let max_y = (mp.y as f64 + ms.height as f64 - win_h - margin).max(min_y);
-
-                let raw_x = anchor_x - win_w / 2.0;
-                let is_bottom_tray = top_y > (mp.y as f64 + ms.height as f64 / 2.0);
-                let raw_y = if is_bottom_tray {
-                    top_y - win_h - gap
-                } else {
-                    bottom_y + gap
-                };
-                (raw_x.clamp(min_x, max_x) as i32, raw_y.clamp(min_y, max_y) as i32)
-            } else {
-                ((anchor_x - win_w / 2.0).max(margin) as i32, (bottom_y + gap) as i32)
-            };
-            let _ = win.set_position(PhysicalPosition::new(x, y));
+        // An open without a click position still belongs under the tray icon,
+        // not wherever the hidden window happens to sit.
+        let anchor = anchor
+            .or_else(|| {
+                let rect = app.tray_by_id(TRAY_ID)?.rect().ok()??;
+                let scale = win.scale_factor().unwrap_or(1.0);
+                let size = rect.size.to_physical::<f64>(scale);
+                (size.width > 0.0 && size.height > 0.0)
+                    .then(|| (rect.position.to_physical::<f64>(scale), Some(size)))
+            })
+            .or_else(|| *LAST_ANCHOR.lock().unwrap());
+        if let Some(anchor) = anchor {
+            *LAST_ANCHOR.lock().unwrap() = Some(anchor);
+            place_popover(&win, anchor);
         }
         LAST_SHOWN_MS.store(now, Ordering::Relaxed);
         let _ = win.show();
@@ -449,6 +539,7 @@ fn toggle_popover(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(desktop)]
     if let Some(code) = cli::maybe_run_cli() {
         std::process::exit(code);
     }
@@ -461,7 +552,7 @@ pub fn run() {
 
     let shared_setup = shared.clone();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(shared)
         .invoke_handler(tauri::generate_handler![
@@ -474,100 +565,131 @@ pub fn run() {
             resize_popover,
             open_onboarding,
             close_onboarding,
-        ])
-        .on_window_event(|window, event| {
-            if window.label() == "popover" {
-                if let WindowEvent::Focused(false) = event {
-                    let now = now_ms();
-                    let shown = LAST_SHOWN_MS.load(Ordering::Relaxed);
-                    if now.saturating_sub(shown) >= SHOW_FOCUS_GRACE_MS
-                        && window.is_visible().unwrap_or(false)
-                    {
-                        LAST_BLUR_HIDE_MS.store(now, Ordering::Relaxed);
-                        let _ = window.hide();
-                    }
-                }
-            } else if window.label() == "onboarding" {
-                if let WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
+        ]);
+
+    #[cfg(desktop)]
+    let builder = builder.on_window_event(|window, event| {
+        if window.label() == "popover" {
+            if let WindowEvent::Focused(false) = event {
+                let now = now_ms();
+                let shown = LAST_SHOWN_MS.load(Ordering::Relaxed);
+                if now.saturating_sub(shown) >= SHOW_FOCUS_GRACE_MS
+                    && window.is_visible().unwrap_or(false)
+                {
+                    LAST_BLUR_HIDE_MS.store(now, Ordering::Relaxed);
                     let _ = window.hide();
                 }
             }
-        })
+        } else if window.label() == "onboarding" {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        }
+    });
+
+    builder
         .setup(move |app| {
-            #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            #[cfg(mobile)]
+            {
+                // The sandboxed app config dir is only known once the app exists.
+                let dir = app.path().app_config_dir()?;
+                hub::set_config_dir(dir);
+                let cfg = load_config();
+                tauri::async_runtime::block_on(async {
+                    let mut guard = shared_setup.lock().await;
+                    guard.config = cfg;
+                    guard.creds = None;
+                });
 
-            let menu = build_tray_menu(app.handle(), resolve_lang(&cfg.language))?;
-
-            let init_slots: Vec<BarSlot> = cfg
-                .pinned
-                .iter()
-                .map(|p| BarSlot {
-                    remaining_pct: Some(0),
-                    needs_reauth: false,
-                    usable_count: 0,
-                    brand_rgb: brand_rgb(p),
-                })
-                .collect();
-            let init_img = render_tray_image(&init_slots, true);
-
-            let state_menu = shared_setup.clone();
-            let _tray = TrayIconBuilder::with_id(TRAY_ID)
-                .icon(init_img)
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "open" => toggle_popover(app, None, false),
-                    "refresh" => {
-                        let app_h = app.clone();
-                        let st = state_menu.clone();
-                        tauri::async_runtime::spawn(async move {
-                            refresh_inner(&app_h, &st).await;
-                        });
-                    }
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    #[cfg(target_os = "macos")]
-                    const TRIGGER_STATE: MouseButtonState = MouseButtonState::Down;
-                    #[cfg(not(target_os = "macos"))]
-                    const TRIGGER_STATE: MouseButtonState = MouseButtonState::Up;
-
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state,
-                        position,
-                        rect,
-                        ..
-                    } = event
-                    {
-                        if button_state == TRIGGER_STATE {
-                            let scale = tray
-                                .app_handle()
-                                .get_webview_window("popover")
-                                .and_then(|w| w.scale_factor().ok())
-                                .unwrap_or(1.0);
-                            let rp = rect.position.to_physical::<f64>(scale);
-                            let rs = rect.size.to_physical::<f64>(scale);
-                            let anchor = if rs.width > 0.0 && rs.height > 0.0 {
-                                Some((rp, Some(rs)))
-                            } else {
-                                Some((position, None))
-                            };
-                            toggle_popover(tray.app_handle(), anchor, true);
-                        }
-                    }
-                })
-                .build(app)?;
-
-            // First-run onboarding: if not yet completed and no credentials exist, open dedicated native onboarding window.
-            if !cfg.onboarding_completed && resolve_creds(&cfg).is_none() {
-                if let Some(win) = app.get_webview_window("onboarding") {
-                    let _ = win.center();
+                if let Some(win) = app.get_webview_window("popover") {
                     let _ = win.show();
-                    let _ = win.set_focus();
+                } else {
+                    tauri::WebviewWindowBuilder::new(
+                        app,
+                        "popover",
+                        tauri::WebviewUrl::App("index.html".into()),
+                    )
+                    .build()?;
+                }
+            }
+
+            #[cfg(desktop)]
+            {
+                #[cfg(target_os = "macos")]
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+                let menu = build_tray_menu(app.handle(), resolve_lang(&cfg.language))?;
+
+                let init_slots: Vec<BarSlot> = cfg
+                    .pinned
+                    .iter()
+                    .map(|p| BarSlot {
+                        remaining_pct: Some(0),
+                        needs_reauth: false,
+                        usable_count: 0,
+                        brand_rgb: brand_rgb(p),
+                    })
+                    .collect();
+                let init_img = render_tray_image(&init_slots, true);
+
+                let state_menu = shared_setup.clone();
+                let _tray = TrayIconBuilder::with_id(TRAY_ID)
+                    .icon(init_img)
+                    .menu(&menu)
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(move |app, event| match event.id.as_ref() {
+                        "open" => toggle_popover(app, None, false),
+                        "refresh" => {
+                            let app_h = app.clone();
+                            let st = state_menu.clone();
+                            tauri::async_runtime::spawn(async move {
+                                refresh_inner(&app_h, &st).await;
+                            });
+                        }
+                        "quit" => app.exit(0),
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        #[cfg(target_os = "macos")]
+                        const TRIGGER_STATE: MouseButtonState = MouseButtonState::Down;
+                        #[cfg(not(target_os = "macos"))]
+                        const TRIGGER_STATE: MouseButtonState = MouseButtonState::Up;
+
+                        if let TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state,
+                            position,
+                            rect,
+                            ..
+                        } = event
+                        {
+                            if button_state == TRIGGER_STATE {
+                                let scale = tray
+                                    .app_handle()
+                                    .get_webview_window("popover")
+                                    .and_then(|w| w.scale_factor().ok())
+                                    .unwrap_or(1.0);
+                                let rp = rect.position.to_physical::<f64>(scale);
+                                let rs = rect.size.to_physical::<f64>(scale);
+                                let anchor = if rs.width > 0.0 && rs.height > 0.0 {
+                                    Some((rp, Some(rs)))
+                                } else {
+                                    Some((position, None))
+                                };
+                                toggle_popover(tray.app_handle(), anchor, true);
+                            }
+                        }
+                    })
+                    .build(app)?;
+
+                // First-run onboarding: if not yet completed and no credentials exist, open dedicated native onboarding window.
+                if !cfg.onboarding_completed && resolve_creds(&cfg).is_none() {
+                    if let Some(win) = app.get_webview_window("onboarding") {
+                        let _ = win.center();
+                        let _ = win.show();
+                        let _ = win.set_focus();
+                    }
                 }
             }
 

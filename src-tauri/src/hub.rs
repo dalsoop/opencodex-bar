@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::process::Command;
 use std::time::Duration;
 
@@ -105,9 +106,31 @@ pub struct ResolvedCreds {
     pub source: String,
 }
 
+static OVERRIDE_CONFIG_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Pins the config base directory. Mobile has no `dirs` lookup, so the app
+/// passes its sandboxed config dir here before the first `load_config()`.
+#[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
+pub fn set_config_dir(dir: PathBuf) {
+    let _ = OVERRIDE_CONFIG_DIR.set(dir);
+}
+
+fn config_base_dir() -> PathBuf {
+    if let Some(dir) = OVERRIDE_CONFIG_DIR.get() {
+        return dir.clone();
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        dirs::config_dir().unwrap_or_else(|| PathBuf::from("."))
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        PathBuf::from(".")
+    }
+}
+
 pub fn config_path() -> PathBuf {
-    let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
-    base.join("opencodex-bar").join("config.json")
+    config_base_dir().join("opencodex-bar").join("config.json")
 }
 
 pub fn load_config() -> AppConfig {
@@ -144,6 +167,7 @@ pub fn save_config(cfg: &AppConfig) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn short_hostname() -> String {
     if let Ok(out) = Command::new("hostname").output() {
         if out.status.success() {
@@ -160,6 +184,13 @@ fn short_hostname() -> String {
         .unwrap_or_else(|_| "unknown".to_string())
 }
 
+/// Mobile cannot spawn `sops`; credentials come from the saved config only.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn try_sops_creds() -> Option<ResolvedCreds> {
+    None
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn try_sops_creds() -> Option<ResolvedCreds> {
     let enc = PathBuf::from(std::env::var("OPENCODEX_BAR_SOPS_FILE").ok()?);
     let age = PathBuf::from(std::env::var("OPENCODEX_BAR_SOPS_KEY_FILE").ok()?);
@@ -345,6 +376,7 @@ pub async fn switch_hub_account(
     Ok(())
 }
 
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
 pub fn primary_remaining(q: &Option<AccountQuota>) -> Option<i32> {
     let q = q.as_ref()?;
     let used = q
@@ -367,6 +399,7 @@ pub fn primary_remaining(q: &Option<AccountQuota>) -> Option<i32> {
     Some((100.0 - used).round().clamp(0.0, 100.0) as i32)
 }
 
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
 pub fn is_usable(a: &HubAccount) -> bool {
     if a.paused || a.needs_reauth {
         return false;

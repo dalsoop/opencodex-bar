@@ -1,6 +1,6 @@
-/* Popover — master-detail split: slim provider rail (144px) + detail pane (336px).
-   Everything is monochrome. Color means quota health only: green healthy, amber low,
-   red exhausted / re-auth, gray paused / unknown. The pinned star is the one warm accent. */
+/* Popover — master-detail split: provider rail (164px) + detail pane (396px).
+   Everything is monochrome except progress-bar fills: the provider's brand color when
+   usable, red for re-auth, gray for paused / exhausted / unknown. The pinned star is the one warm accent. */
 :root {
   color-scheme: light dark;
   --shell: rgba(246, 246, 248, 0.97);
@@ -18,13 +18,12 @@
   --track: rgba(120, 120, 128, 0.2);
   --inv: #fff;
   --accent: #007aff;
-  --ok: #28a745;
-  --low: #f59e0b;
   --red: #ff3b30;
   --off: rgba(60, 60, 67, 0.36);
   --bad: #d70015;
   --bad-bg: rgba(255, 59, 48, 0.12);
   --star: #f5a300;
+  --bg: #f6f6f8;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -44,13 +43,12 @@
     --track: rgba(255, 255, 255, 0.09);
     --inv: #1c1c1e;
     --accent: #0a84ff;
-    --ok: #30d158;
-    --low: #f59e0b;
     --red: #ff453a;
     --off: rgba(255, 255, 255, 0.3);
     --bad: #ff7b72;
     --bad-bg: rgba(255, 69, 58, 0.16);
     --star: #e8b339;
+    --bg: #1e1f26;
   }
 }
 
@@ -75,13 +73,14 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .hidden { display: none !important; }
 .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
-/* The native window is resized to the shell's height and clamped at 780px,
+/* The native window is resized to the shell's height and clamped at 820px,
    so past that the rail list and the pane scroll on their own. */
 .shell {
   width: 100%;
-  max-height: 778px;
+  min-height: 400px;
+  max-height: 818px;
   display: grid;
-  grid-template-columns: 144px minmax(0, 1fr);
+  grid-template-columns: 164px minmax(0, 1fr);
   background: var(--shell);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -97,8 +96,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   background: var(--off);
   transition: width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.bar.ok > i { background: var(--ok); }
-.bar.low > i { background: var(--low); }
+.bar.brand > i { background: var(--brand, var(--off)); }
 .bar.bad > i { background: var(--red); }
 .badge {
   flex: none;
@@ -120,18 +118,18 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 10px 8px 8px;
+  padding: 12px 10px 10px;
   background: var(--rail);
   border-right: 1px solid var(--line);
 }
-.rail-list { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.rail-list { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .rail-list::-webkit-scrollbar, .pane > main::-webkit-scrollbar { display: none; }
 
 .ri {
   display: block;
   flex: none;
   width: 100%;
-  padding: 8px 8px 9px;
+  padding: 9px 10px 10px;
   border-radius: 8px;
   transition: background-color 0.12s ease;
 }
@@ -141,8 +139,8 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .ri.on .ri-top { color: var(--t1); font-weight: 600; }
 .ri-name { flex: 1; }
 .ri-ratio { flex: none; font-size: 10.5px; font-weight: 500; color: var(--t3); }
-.ri-bars { display: flex; gap: 3px; margin-top: 7px; }
-.ri-bars .bar { flex: 1 1 0; min-width: 0; height: 3px; opacity: 0.6; }
+.ri-bars { display: flex; gap: 3px; margin-top: 8px; }
+.ri-bars .bar { flex: 1 1 0; min-width: 0; height: 3px; opacity: 0.7; }
 .ri-bars .bar.cur, .ri-bars .bar.bad { opacity: 1; }
 
 .rail-sp { flex: 1; min-height: 10px; }
@@ -176,8 +174,8 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .pane > main { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 
-.detail { padding: 12px 12px 12px; }
-.idrow { display: flex; align-items: center; gap: 7px; min-height: 22px; padding: 0 4px 0 6px; }
+.detail { padding: 16px 16px 16px; }
+.idrow { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 4px 0 6px; }
 .id-name { font-size: 13px; font-weight: 600; }
 .id-count { flex: none; font-size: 11px; color: var(--t3); white-space: nowrap; }
 .card-sp { flex: 1; min-width: 0; }
@@ -200,9 +198,9 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .empty { padding: 28px 0 18px; text-align: center; color: var(--t3); font-size: 12px; }
 
 /* ── account cards ────────────────────────────────────────── */
-.cards { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.cards { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .card {
-  padding: 9px 10px 10px;
+  padding: 12px 14px 13px;
   border-radius: 10px;
   border: 1px solid var(--line);
   transition: background-color 0.15s ease;
@@ -211,7 +209,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .card.can { cursor: pointer; }
 .card.can:hover { background: var(--fill); }
 .card.dis > .bar, .card.dis > .wins, .card.dis .card-name, .card.dis .badge, .card.dis .dot { opacity: 0.55; }
-.card-top { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+.card-top { display: flex; align-items: center; gap: 8px; min-height: 22px; }
 .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--t3); }
 .dot.on { background: var(--t1); border-color: var(--t1); }
 .card-name { flex: 0 1 auto; font-size: 12px; font-weight: 500; color: var(--t2); }
@@ -235,15 +233,15 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .card.can:active .go { opacity: 0.85; }
 .check { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--t2); }
 .check svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.bar.main { height: 4px; margin-top: 8px; }
+.bar.main { height: 4px; margin-top: 10px; }
 
 /* Sub-windows: one grid per card so labels, bars and numbers share columns. */
 .wins {
   display: grid;
-  grid-template-columns: fit-content(104px) minmax(40px, 1fr) auto auto;
+  grid-template-columns: fit-content(132px) minmax(48px, 1fr) auto auto;
   align-items: center;
-  gap: 6px 8px;
-  margin-top: 9px;
+  gap: 8px 10px;
+  margin-top: 11px;
   font-size: 11px;
 }
 .wins .bar { height: 3px; }
@@ -344,7 +342,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 16px 9px;
+  padding: 10px 16px 11px;
   border-top: 1px solid var(--line);
   font-size: 10.5px;
   color: var(--t3);
@@ -353,6 +351,70 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .footer-links { flex: none; display: flex; gap: 10px; }
 .footer-link { color: var(--t2); font-size: 10.5px; white-space: nowrap; border-radius: 3px; }
 .footer-link:hover { color: var(--t1); }
+
+/* ── phones (iOS / Android) ───────────────────────────────── */
+/* The desktop popover is a fixed 560px window, so nothing below applies there.
+   On a phone the shell fills the screen and the page itself scrolls: the rail
+   turns into a horizontal provider strip, the detail pane sits under it. */
+@media (max-width: 540px) {
+  html, body { height: 100%; overflow: auto; background: var(--bg); }
+  .shell {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    max-height: none;
+    border: none;
+    border-radius: 0;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  .rail {
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    overflow-x: auto;
+    padding: 8px 10px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .rail-list {
+    flex: 1;
+    flex-direction: row;
+    gap: 4px;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+  .ri { width: auto; min-width: 116px; padding: 9px 10px; }
+  .rail-sp { display: none; }
+  .rail-actions { gap: 4px; margin-left: auto; }
+  .rail-btn { width: 36px; height: 36px; }
+  .rail-btn svg { width: 16px; height: 16px; }
+
+  .pane { flex: 1; width: 100%; }
+  .pane > main { overflow-y: visible; }
+  .idrow { min-height: 34px; }
+  .pin-star { width: 34px; height: 34px; }
+  .card-top { min-height: 34px; }
+  .go { display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; font-size: 12px; }
+
+  /* 16px keeps iOS from zooming the page when a field takes focus. */
+  .input { min-height: 38px; font-size: 16px; }
+  .pill-btn, .link-btn, .primary-btn { min-height: 34px; }
+  .auth-chip { min-height: 34px; }
+  .pin-item { min-height: 34px; }
+  .actions-row, .settings-links { flex-wrap: wrap; }
+  /* The setup wizard is a separate desktop window; phones configure in Settings. */
+  #btn-run-wizard { display: none; }
+  .footer { flex-wrap: wrap; row-gap: 4px; }
+  .footer-link { min-height: 34px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
