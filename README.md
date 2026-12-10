@@ -1,45 +1,84 @@
-# OpenCodex Bar
-
-**See how much quota each of your AI accounts has left, and switch the active one, from the menu bar.**
-
-OpenCodex Bar is a small menu-bar app for people who run several AI subscriptions behind an [OpenCodex Hub](#what-you-need). Instead of opening a browser tab to check what is left or to change accounts, you look at the menu bar and click once.
+<h1 align="center">
+  <img src="src-tauri/icons/128x128.png" alt="OpenCodex Bar app icon" width="48" /><br />
+  OpenCodex Bar
+</h1>
 
 <p align="center">
-  <img src="docs/screenshots/popover-main.png" alt="OpenCodex Bar popover showing accounts and remaining quota per provider" width="46%" />
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/popover-settings.png" alt="OpenCodex Bar settings" width="46%" />
+  <a href="https://github.com/dalsoop/opencodex-bar/releases/latest"><img src="https://img.shields.io/github/v/release/dalsoop/opencodex-bar?label=release&color=007aff" alt="Latest release" /></a>
+  <a href="https://github.com/dalsoop/opencodex-bar/releases"><img src="https://img.shields.io/github/downloads/dalsoop/opencodex-bar/total?color=34c759" alt="Total downloads" /></a>
+  <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-8e8e93" alt="Platforms: macOS, Windows, Linux" />
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/dalsoop/opencodex-bar?color=8e8e93" alt="MIT License" /></a>
+</p>
+
+<h3 align="center">Every AI account's remaining quota in your menu bar. Switch accounts in one click.</h3>
+
+<p align="center">
+  For people who run several AI subscriptions behind an <a href="#-what-you-need">OpenCodex Hub</a>.<br />
+  No browser tab to open, no dashboard to dig through: look up, click once.
 </p>
 
 <p align="center">
-  <a href="https://github.com/dalsoop/opencodex-bar/releases/latest"><b>Download the latest release</b></a>
-  &nbsp;·&nbsp; macOS · Windows · Linux
+  <a href="https://github.com/dalsoop/opencodex-bar/releases/latest"><img src="https://img.shields.io/badge/Download-Latest%20Release-007aff?style=for-the-badge" alt="Download the latest release" height="44" /></a>
 </p>
 
-## What it does
+<p align="center"><sub>macOS (Apple Silicon) · Windows · Linux &nbsp;|&nbsp; English · 한국어</sub></p>
 
-- **Shows what is left, at a glance.** The menu-bar icon shows, per provider, how many accounts are still usable and how much of the active account's quota remains.
-- **Lists everything in one panel.** Click the icon to see every account with its plan, remaining quota, and time until reset. Supported providers: Antigravity, Grok, Claude, Codex, Cursor, Local LLM.
-- **Switches accounts in one click.** Click an inactive account (`○`) and your Hub starts using it.
-- **Shows only what you care about.** Star (`★`) the providers you want in the menu bar. Exhausted or paused accounts are dimmed.
-- **English and Korean.** Follows your system language; you can change it in Settings.
+<p align="center">
+  <picture><source srcset='docs/screenshots/hero-demo.webp' type='image/webp'><img src='docs/screenshots/popover-main.png' alt='OpenCodex Bar menu bar click to open popover and one-click account switch demo' width='760' /></picture>
+</p>
 
-## What you need
+## ✨ Features
+
+<table>
+  <tr>
+    <td width="42%" valign="top">
+      <h3>📊 Menu Bar HUD &amp; One-Click Switch</h3>
+      <p>The menu bar shows how many accounts are usable and how much quota the active one has left.</p>
+      <p>Open the panel to see every account's plan, remaining quota, and reset time, then click any other account to make it the active one.</p>
+    </td>
+    <td width="58%">
+      <img src="docs/screenshots/popover-main.png" alt="OpenCodex Bar panel listing accounts with remaining quota per provider" />
+    </td>
+  </tr>
+  <tr>
+    <td width="42%" valign="top">
+      <h3>🤖 AI Agent or Manual Setup in 3 Steps</h3>
+      <p>Copy one prompt into Claude Code, Codex, or another AI agent and it connects the app to your Hub for you.</p>
+      <p>Prefer to do it yourself? Type in the Hub URL and Read Key and you are done.</p>
+    </td>
+    <td width="58%">
+      <img src="docs/screenshots/onboarding.png" alt="OpenCodex Bar setup window with AI Agent and Manual setup tabs" />
+    </td>
+  </tr>
+  <tr>
+    <td width="42%" valign="top">
+      <h3>📌 Pin Only What You Use &amp; Settings</h3>
+      <p>Star the providers you want in the menu bar; the rest stay out of the way.</p>
+      <p>Refresh interval, language (English or Korean), and Hub connection all live in one small Settings panel.</p>
+    </td>
+    <td width="58%">
+      <img src="docs/screenshots/popover-settings.png" alt="OpenCodex Bar settings panel with pinned providers" />
+    </td>
+  </tr>
+</table>
+
+Works with Antigravity, Grok, Claude, Codex, Cursor, local LLMs, and any other provider your Hub reports. Exhausted or paused accounts are dimmed so the usable ones stand out.
+
+## 🔌 What You Need
 
 - A running **OpenCodex Hub**, with its address (for example `http://127.0.0.1:10100`) and its **Read Key**.
 
 OpenCodex Bar is only a viewer and switcher for a Hub you already have. It does not include a Hub and does not sign in to any AI service itself.
 
-## Install
+## 📥 Install
 
-Download the file for your system from the [latest release](https://github.com/dalsoop/opencodex-bar/releases/latest):
+Download the file for your system from the [latest release](https://github.com/dalsoop/opencodex-bar/releases/latest), then open it and install as usual.
 
 | System | File |
 | --- | --- |
-| macOS (Apple Silicon) | `OpenCodex-Bar_<version>_aarch64.dmg` |
-| Windows | `OpenCodex-Bar_<version>_x64-setup.exe` (or the `.msi`) |
-| Linux (Debian / Ubuntu) | `OpenCodex-Bar_<version>_amd64.deb` |
-
-Then open it and install as usual.
+| 🍎 macOS (Apple Silicon) | `OpenCodex-Bar_<version>_aarch64.dmg` |
+| 🪟 Windows | `OpenCodex-Bar_<version>_x64-setup.exe` (or the `.msi`) |
+| 🐧 Linux (Debian / Ubuntu) | `OpenCodex-Bar_<version>_amd64.deb` |
 
 > **macOS: one extra step.** The app is not signed by Apple, so macOS refuses to open it at first. After dragging it into Applications, run this once in Terminal, then open the app:
 >
@@ -49,26 +88,26 @@ Then open it and install as usual.
 
 On Windows, SmartScreen may show a warning for the same reason; choose **More info → Run anyway**.
 
-## First run
+## 🚀 First Run
 
 The first time you open the app, a three-step setup window appears.
 
-<p align="center">
-  <img src="docs/screenshots/onboarding.png" alt="OpenCodex Bar setup wizard: AI Agent / Manual Hub connection and Menu Bar HUD provider selection" width="96%" />
-</p>
-
-**1. Agree and start.** Read the notice, tick the consent checkbox, and click **Get Started**.
-
-**2. Connect to your Hub.** Pick one of two ways:
-
-- **AI Agent Setup** — let your coding agent do it. Click **Copy Prompt**, paste it into Claude Code, Codex, or another AI agent, and wait. The agent finds your Hub address and Read Key and configures the app; the setup window notices by itself and moves on. Click **Check Now** if you do not want to wait.
-- **Manual Setup** — type it in yourself. Enter the **Hub URL** and **Read Key** (the **Local** button fills in the default local address), then click **Connect & Next**. If your Hub is behind Cloudflare Access, open **Cloudflare Access (optional)** and add the Client ID and Secret.
-
-**3. Choose what the menu bar shows.** Tick the providers you want pinned and click **Start**.
+1. **Agree and start.** Read the notice, tick the consent checkbox, and click **Get Started**.
+2. **Connect to your Hub.** Pick one of two ways:
+   - 🤖 **AI Agent Setup**: click **Copy Prompt**, paste it into Claude Code, Codex, or another AI agent, and wait. The agent finds your Hub address and Read Key and configures the app; the setup window notices by itself and moves on. Click **Check Now** if you do not want to wait.
+   - ⌨️ **Manual Setup**: enter the **Hub URL** and **Read Key** (the **Local** button fills in the default local address), then click **Connect & Next**. If your Hub is behind Cloudflare Access, open **Cloudflare Access (optional)** and add the Client ID and Secret.
+3. **Choose what the menu bar shows.** Tick the providers you want pinned and click **Start**.
 
 That is all. The icon is now in your menu bar (the system tray on Windows and Linux). Your key is stored only on your computer. To run the setup again, open **⚙ Settings → Setup Wizard**.
 
-## Disclaimer / 주의사항
+## 🖱 Everyday Use
+
+- **Check quota**: glance at the menu bar, or click the icon for the full list.
+- **Switch accounts**: hover an inactive account (an arrow appears) and click it. Your Hub starts using that account.
+- **Pin or hide a provider**: click the star (`★` / `☆`) next to its name.
+- **Refresh now**: click `↻` at the top of the panel.
+
+## ⚠️ Disclaimer / 주의사항
 
 > [!WARNING]
 > **This is an unofficial tool that works through a proxy. You use it entirely at your own risk.**
@@ -85,7 +124,7 @@ That is all. The icon is now in your menu bar (the system tray on Windows and Li
 
 ---
 
-## For developers
+## 🛠 For Developers
 
 <details>
 <summary><b>Command-line interface</b></summary>
@@ -156,6 +195,6 @@ Translations live in `ui/public/locales/*.json`.
 
 </details>
 
-## License
+## 📄 License
 
 [MIT](LICENSE)

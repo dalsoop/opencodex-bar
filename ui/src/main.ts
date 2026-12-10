@@ -28,6 +28,9 @@ let currentConfig: AppConfig | null = null;
 let currentSnapshot: HubSnapshot | null = null;
 let settingsOpen = false;
 
+const NEUTRAL_GRAY = "#8E8E93";
+const DANGER_RED = "#FF3B30";
+
 function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
   if (!el) throw new Error(`Missing element #${id}`);
@@ -85,13 +88,17 @@ function renderMain(): void {
       hdr.className = "prov-hdr";
       const left = document.createElement("div");
       left.className = "prov-hdr-left";
-      left.style.color = usable > 0 ? prov.color : "#8E8E93";
+      // Brand color lives only in the 6px dot; the name stays neutral text.
+      const provDot = document.createElement("i");
+      provDot.className = "prov-dot";
+      provDot.style.background = usable > 0 ? prov.color : NEUTRAL_GRAY;
       const provNameEl = document.createElement("span");
+      provNameEl.className = "prov-name";
       provNameEl.textContent = prov.name;
       const provCntEl = document.createElement("span");
       provCntEl.className = "prov-hdr-cnt";
       provCntEl.textContent = t("status.usableCount", { usable, total: accs.length });
-      left.append(provNameEl, provCntEl);
+      left.append(provDot, provNameEl, provCntEl);
 
       const star = document.createElement("button");
       star.className = `pin-star ${isPinned ? "pinned" : ""}`;
@@ -120,15 +127,23 @@ function renderMain(): void {
         const exhausted = rem !== null && rem <= 0;
         const reauth = Boolean(a.needsReauth);
         const dimmed = paused || exhausted;
-        const barCol = reauth ? "#FF3B30" : dimmed ? "#8E8E93" : prov.color;
+        const barCol = reauth ? DANGER_RED : dimmed ? NEUTRAL_GRAY : prov.color;
         const idSuffix = a.idSuffix ?? "";
         const canSwitch = accs.length > 1 && !a.active && !reauth && idSuffix.length >= 4;
 
         const line = document.createElement("div");
-        line.className = `acc-line ${dimmed ? "dimmed" : ""} ${canSwitch ? "clickable" : ""}`;
+        line.className = [
+          "acc-line",
+          a.active ? "active" : "",
+          dimmed ? "dimmed" : "",
+          reauth ? "reauth" : "",
+          canSwitch ? "clickable" : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        line.style.setProperty("--prov", barCol);
         if (canSwitch) {
-          line.title = t("action.switchAccount");
-          line.onclick = async () => {
+          const doSwitch = async (): Promise<void> => {
             byId<HTMLElement>("footer-status").textContent = t("status.switching");
             try {
               currentSnapshot = await switchAccount(prov.id, idSuffix);
@@ -137,15 +152,26 @@ function renderMain(): void {
               byId<HTMLElement>("footer-status").textContent = translateBackendError(e);
             }
           };
+          line.title = t("action.switchAccount");
+          line.setAttribute("role", "button");
+          line.tabIndex = 0;
+          line.onclick = () => void doSwitch();
+          line.onkeydown = (ev) => {
+            if (ev.key !== "Enter" && ev.key !== " ") return;
+            ev.preventDefault();
+            void doSwitch();
+          };
         }
 
         const leftEl = document.createElement("div");
         leftEl.className = "acc-left";
         const nameEl = document.createElement("span");
         nameEl.className = "acc-name";
-        nameEl.style.color = barCol;
-        nameEl.textContent = `${a.active ? "●" : "○"} ${displayName(a, i + 1, planTxt)}`;
-        leftEl.appendChild(nameEl);
+        nameEl.textContent = displayName(a, i + 1, planTxt);
+        // Status dot: filled brand color when active (●), hollow neutral ring otherwise (○).
+        const dotEl = document.createElement("i");
+        dotEl.className = "acc-dot";
+        leftEl.append(dotEl, nameEl);
         if (planTxt) {
           const badge = document.createElement("span");
           badge.className = "plan-badge";
@@ -166,7 +192,7 @@ function renderMain(): void {
 
         const pctEl = document.createElement("span");
         pctEl.className = "acc-pct";
-        pctEl.style.color = rem === null && !reauth ? "#8E8E93" : barCol;
+        if (rem === null && !reauth) pctEl.classList.add("unknown");
         pctEl.textContent = reauth
           ? t("status.reauth")
           : rem !== null
@@ -187,7 +213,13 @@ function renderMain(): void {
           resetEl.textContent = label;
         }
 
-        rightEl.append(track, pctEl, resetEl);
+        // Hover-only arrow on switchable rows; the column is always reserved so rows stay aligned.
+        const goEl = document.createElement("span");
+        goEl.className = "acc-go";
+        goEl.setAttribute("aria-hidden", "true");
+        goEl.textContent = canSwitch ? "→" : "";
+
+        rightEl.append(track, pctEl, resetEl, goEl);
         line.append(leftEl, rightEl);
         root.appendChild(line);
 
@@ -212,17 +244,17 @@ function renderMain(): void {
           for (const cw of subWindows) {
             const cwRem = cw.percent != null ? toRemaining(cw.percent) : null;
             const cwEx = cwRem !== null && cwRem <= 0;
-            const cwCol = cwEx || paused ? "#8E8E93" : prov.color;
+            const cwCol = cwEx || paused ? NEUTRAL_GRAY : prov.color;
             const cwLabel = cw.displayLabel || cw.label || t("window.quota");
             const isShortWindow = cwLabel.includes("(5h)");
             const resetTxt = isShortWindow && cw.resetAt ? ` · ${fmtReset(cw.resetAt)}` : "";
 
             const pill = document.createElement("span");
-            pill.className = "sub-pill";
-            pill.style.color = cwCol;
+            pill.className = cwEx || paused ? "sub-pill dimmed" : "sub-pill";
             if (cw.resetAt) pill.title = `${cwLabel}: ${fmtReset(cw.resetAt)}`;
 
             const lblSpan = document.createElement("span");
+            lblSpan.className = "sub-label";
             lblSpan.textContent = cwLabel;
             const dotBar = document.createElement("span");
             dotBar.className = "sub-dot-bar";
@@ -232,6 +264,7 @@ function renderMain(): void {
             dotFill.style.width = `${cwRem ?? 0}%`;
             dotBar.appendChild(dotFill);
             const valSpan = document.createElement("span");
+            valSpan.className = "sub-val";
             valSpan.textContent = `${cwRem !== null ? `${cwRem}%` : "-"}${resetTxt}`;
 
             pill.append(lblSpan, dotBar, valSpan);
@@ -273,10 +306,12 @@ function renderSettings(): void {
     cb.type = "checkbox";
     cb.value = prov.id;
     cb.checked = (currentConfig.pinned ?? []).includes(prov.id);
+    const dot = document.createElement("i");
+    dot.className = "prov-dot";
+    dot.style.background = prov.color;
     const span = document.createElement("span");
-    span.style.color = prov.color;
     span.textContent = prov.name;
-    lbl.append(cb, span);
+    lbl.append(cb, dot, span);
     grid.appendChild(lbl);
   }
 }
