@@ -6,14 +6,28 @@ use hub::{
     fetch_hub_snapshot, is_usable, load_config, primary_remaining, resolve_creds, save_config,
     switch_hub_account, AppConfig, HubSnapshot, ResolvedCreds,
 };
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WindowEvent};
 use tokio::sync::Mutex;
 use tray_icon::{render_tray_image, BarSlot};
 
 const TRAY_ID: &str = "opencodex-bar-tray";
+const BLUR_TOGGLE_GUARD_MS: u64 = 280;
+const SHOW_FOCUS_GRACE_MS: u64 = 150;
+
+static LAST_BLUR_HIDE_MS: AtomicU64 = AtomicU64::new(0);
+static LAST_SHOWN_MS: AtomicU64 = AtomicU64::new(0);
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 struct SharedState {
     config: AppConfig,
@@ -54,27 +68,71 @@ fn build_tray_menu(app: &AppHandle, lang: &str) -> tauri::Result<Menu<tauri::Wry
     Menu::with_items(app, &[&open_item, &refresh_item, &quit_item])
 }
 
+const DYNAMIC_PALETTE: [(u8, u8, u8); 8] = [
+    (245, 158, 11), // amber
+    (236, 72, 153), // pink
+    (20, 184, 166), // teal
+    (99, 102, 241), // indigo
+    (132, 204, 22), // lime
+    (249, 115, 22), // orange
+    (6, 182, 212),  // cyan
+    (139, 92, 246), // violet
+];
+
+fn fnv1a_32(input: &str) -> u32 {
+    let mut h: u32 = 2166136261;
+    for b in input.bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(16777619);
+    }
+    h
+}
+
 fn brand_rgb(pid: &str) -> (u8, u8, u8) {
-    match pid {
-        "google-antigravity" => (66, 133, 244),
+    match pid.to_ascii_lowercase().as_str() {
+        "google-antigravity" | "gemini" | "google-gemini" => (66, 133, 244),
         "xai" => (56, 189, 248),
         "anthropic" => (217, 119, 87),
         "openai" => (16, 163, 127),
         "cursor" => (168, 85, 247),
-        "local-llm" => (245, 158, 11),
-        _ => (142, 142, 147),
+        "local-llm" | "ollama" | "vllm" | "lmstudio" => (245, 158, 11),
+        "openrouter" => (99, 102, 241),
+        "deepseek" => (59, 130, 246),
+        lower => DYNAMIC_PALETTE[(fnv1a_32(lower) as usize) % DYNAMIC_PALETTE.len()],
     }
 }
 
-fn provider_display_name(pid: &str) -> &'static str {
-    match pid {
-        "google-antigravity" => "Antigravity",
-        "xai" => "Grok",
-        "anthropic" => "Claude",
-        "openai" => "Codex",
-        "cursor" => "Cursor",
-        "local-llm" => "Local LLM",
-        _ => "Provider",
+fn provider_display_name(pid: &str) -> String {
+    match pid.to_ascii_lowercase().as_str() {
+        "google-antigravity" => "Antigravity".to_string(),
+        "xai" => "Grok".to_string(),
+        "anthropic" => "Claude".to_string(),
+        "openai" => "Codex".to_string(),
+        "cursor" => "Cursor".to_string(),
+        "local-llm" => "Local LLM".to_string(),
+        "ollama" => "Ollama".to_string(),
+        "vllm" => "vLLM".to_string(),
+        "lmstudio" => "LM Studio".to_string(),
+        "openrouter" => "OpenRouter".to_string(),
+        "deepseek" => "DeepSeek".to_string(),
+        "gemini" | "google-gemini" => "Gemini".to_string(),
+        _ => pid
+            .split(|c: char| c == '-' || c == '_' || c.is_whitespace())
+            .filter(|s| !s.is_empty())
+            .map(|part| {
+                let lower = part.to_ascii_lowercase();
+                if matches!(lower.as_str(), "llm" | "ai" | "api" | "gpt" | "oss" | "cpu" | "gpu") {
+                    lower.to_ascii_uppercase()
+                } else {
+                    let mut chars = lower.chars();
+                    match chars.next() {
+                        Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+                        None => String::new(),
+                    }
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
     }
 }
 
@@ -310,59 +368,82 @@ async fn toggle_pin(
     Ok(cfg)
 }
 
-fn toggle_popover(app: &AppHandle, click_pos: Option<PhysicalPosition<f64>>) {
+fn toggle_popover(
+    app: &AppHandle,
+    anchor: Option<(PhysicalPosition<f64>, Option<PhysicalSize<f64>>)>,
+    from_tray_click: bool,
+) {
     if let Some(win) = app.get_webview_window("popover") {
+        let now = now_ms();
         if win.is_visible().unwrap_or(false) {
             let _ = win.hide();
-        } else {
-            if let Some(pos) = click_pos {
-                let scale = win.scale_factor().unwrap_or(1.0);
-                let sz = win.outer_size().ok();
-                let win_w = sz.map(|s| s.width as f64).unwrap_or(470.0 * scale);
-                let win_h = sz.map(|s| s.height as f64).unwrap_or(480.0 * scale);
-                let gap = 8.0 * scale;
-                let margin = 8.0 * scale;
-
-                let mon_bounds = win
-                    .available_monitors()
-                    .ok()
-                    .and_then(|mons| {
-                        mons.into_iter().find(|m| {
-                            let mp = m.position();
-                            let ms = m.size();
-                            pos.x >= mp.x as f64
-                                && pos.x <= (mp.x as f64 + ms.width as f64)
-                                && pos.y >= mp.y as f64
-                                && pos.y <= (mp.y as f64 + ms.height as f64)
-                        })
-                    })
-                    .or_else(|| win.current_monitor().ok().flatten())
-                    .or_else(|| win.primary_monitor().ok().flatten());
-
-                let (x, y) = if let Some(mon) = mon_bounds {
-                    let mp = mon.position();
-                    let ms = mon.size();
-                    let min_x = mp.x as f64 + margin;
-                    let max_x = (mp.x as f64 + ms.width as f64 - win_w - margin).max(min_x);
-                    let min_y = mp.y as f64 + margin;
-                    let max_y = (mp.y as f64 + ms.height as f64 - win_h - margin).max(min_y);
-
-                    let raw_x = pos.x - win_w / 2.0;
-                    let is_bottom_tray = pos.y > (mp.y as f64 + ms.height as f64 / 2.0);
-                    let raw_y = if is_bottom_tray {
-                        pos.y - win_h - gap
-                    } else {
-                        pos.y + gap
-                    };
-                    (raw_x.clamp(min_x, max_x) as i32, raw_y.clamp(min_y, max_y) as i32)
-                } else {
-                    ((pos.x - win_w / 2.0).max(margin) as i32, (pos.y + gap) as i32)
-                };
-                let _ = win.set_position(PhysicalPosition::new(x, y));
-            }
-            let _ = win.show();
-            let _ = win.set_focus();
+            LAST_BLUR_HIDE_MS.store(0, Ordering::Relaxed);
+            return;
         }
+        // On macOS/Windows, clicking the tray icon while the popover is focused
+        // often fires Focused(false) (which hides the popover) milliseconds before
+        // the tray click event arrives. Treat that click as closing, not reopening.
+        if from_tray_click {
+            let last_blur = LAST_BLUR_HIDE_MS.load(Ordering::Relaxed);
+            if last_blur > 0 && now.saturating_sub(last_blur) < BLUR_TOGGLE_GUARD_MS {
+                LAST_BLUR_HIDE_MS.store(0, Ordering::Relaxed);
+                return;
+            }
+        }
+        if let Some((pos, rect_size)) = anchor {
+            let scale = win.scale_factor().unwrap_or(1.0);
+            let sz = win.outer_size().ok();
+            let win_w = sz.map(|s| s.width as f64).unwrap_or(470.0 * scale);
+            let win_h = sz.map(|s| s.height as f64).unwrap_or(480.0 * scale);
+            let gap = 6.0 * scale;
+            let margin = 8.0 * scale;
+
+            let (anchor_x, top_y, bottom_y) = match rect_size {
+                Some(rs) => (pos.x + rs.width / 2.0, pos.y, pos.y + rs.height),
+                None => (pos.x, pos.y, pos.y),
+            };
+
+            let mon_bounds = win
+                .available_monitors()
+                .ok()
+                .and_then(|mons| {
+                    mons.into_iter().find(|m| {
+                        let mp = m.position();
+                        let ms = m.size();
+                        anchor_x >= mp.x as f64
+                            && anchor_x <= (mp.x as f64 + ms.width as f64)
+                            && top_y >= mp.y as f64
+                            && top_y <= (mp.y as f64 + ms.height as f64)
+                    })
+                })
+                .or_else(|| win.current_monitor().ok().flatten())
+                .or_else(|| win.primary_monitor().ok().flatten());
+
+            let (x, y) = if let Some(mon) = mon_bounds {
+                let mp = mon.position();
+                let ms = mon.size();
+                let min_x = mp.x as f64 + margin;
+                let max_x = (mp.x as f64 + ms.width as f64 - win_w - margin).max(min_x);
+                let min_y = mp.y as f64 + margin;
+                let max_y = (mp.y as f64 + ms.height as f64 - win_h - margin).max(min_y);
+
+                let raw_x = anchor_x - win_w / 2.0;
+                let is_bottom_tray = top_y > (mp.y as f64 + ms.height as f64 / 2.0);
+                let raw_y = if is_bottom_tray {
+                    top_y - win_h - gap
+                } else {
+                    bottom_y + gap
+                };
+                (raw_x.clamp(min_x, max_x) as i32, raw_y.clamp(min_y, max_y) as i32)
+            } else {
+                ((anchor_x - win_w / 2.0).max(margin) as i32, (bottom_y + gap) as i32)
+            };
+            let _ = win.set_position(PhysicalPosition::new(x, y));
+        }
+        LAST_SHOWN_MS.store(now, Ordering::Relaxed);
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
     }
 }
 
@@ -397,7 +478,14 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "popover" {
                 if let WindowEvent::Focused(false) = event {
-                    let _ = window.hide();
+                    let now = now_ms();
+                    let shown = LAST_SHOWN_MS.load(Ordering::Relaxed);
+                    if now.saturating_sub(shown) >= SHOW_FOCUS_GRACE_MS
+                        && window.is_visible().unwrap_or(false)
+                    {
+                        LAST_BLUR_HIDE_MS.store(now, Ordering::Relaxed);
+                        let _ = window.hide();
+                    }
                 }
             } else if window.label() == "onboarding" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
@@ -430,7 +518,7 @@ pub fn run() {
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "open" => toggle_popover(app, None),
+                    "open" => toggle_popover(app, None, false),
                     "refresh" => {
                         let app_h = app.clone();
                         let st = state_menu.clone();
@@ -442,14 +530,34 @@ pub fn run() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
+                    #[cfg(target_os = "macos")]
+                    const TRIGGER_STATE: MouseButtonState = MouseButtonState::Down;
+                    #[cfg(not(target_os = "macos"))]
+                    const TRIGGER_STATE: MouseButtonState = MouseButtonState::Up;
+
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
+                        button_state,
                         position,
+                        rect,
                         ..
                     } = event
                     {
-                        toggle_popover(tray.app_handle(), Some(position));
+                        if button_state == TRIGGER_STATE {
+                            let scale = tray
+                                .app_handle()
+                                .get_webview_window("popover")
+                                .and_then(|w| w.scale_factor().ok())
+                                .unwrap_or(1.0);
+                            let rp = rect.position.to_physical::<f64>(scale);
+                            let rs = rect.size.to_physical::<f64>(scale);
+                            let anchor = if rs.width > 0.0 && rs.height > 0.0 {
+                                Some((rp, Some(rs)))
+                            } else {
+                                Some((position, None))
+                            };
+                            toggle_popover(tray.app_handle(), anchor, true);
+                        }
                     }
                 })
                 .build(app)?;

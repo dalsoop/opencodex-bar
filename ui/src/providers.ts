@@ -11,7 +11,7 @@ import type {
 export const DEFAULT_HUB = "http://127.0.0.1:10100";
 export const DEFAULT_PINNED: readonly ProviderId[] = ["google-antigravity", "xai"];
 
-export const PROVIDERS: readonly ProviderDef[] = [
+export const KNOWN_PROVIDERS: readonly ProviderDef[] = [
   { id: "google-antigravity", name: "Antigravity", color: "#4285F4", sample: [2, 78] },
   { id: "xai", name: "Grok", color: "#38BDF8", sample: [2, 95] },
   { id: "anthropic", name: "Claude", color: "#D97757", sample: [1, 64] },
@@ -19,6 +19,96 @@ export const PROVIDERS: readonly ProviderDef[] = [
   { id: "cursor", name: "Cursor", color: "#A855F7", sample: [1, 92] },
   { id: "local-llm", name: "Local LLM", color: "#F59E0B", sample: [1, 100] },
 ];
+
+const KNOWN_PROVIDER_MAP: ReadonlyMap<string, ProviderDef> = new Map(
+  KNOWN_PROVIDERS.map((p) => [p.id, p])
+);
+
+const EXTRA_KNOWN_NAMES: Readonly<Record<string, { name: string; color: string }>> = {
+  ollama: { name: "Ollama", color: "#F59E0B" },
+  vllm: { name: "vLLM", color: "#F59E0B" },
+  lmstudio: { name: "LM Studio", color: "#F59E0B" },
+  openrouter: { name: "OpenRouter", color: "#6366F1" },
+  deepseek: { name: "DeepSeek", color: "#3B82F6" },
+  gemini: { name: "Gemini", color: "#4285F4" },
+  "google-gemini": { name: "Gemini", color: "#4285F4" },
+};
+
+const DYNAMIC_PALETTE = [
+  "#F59E0B",
+  "#EC4899",
+  "#14B8A6",
+  "#6366F1",
+  "#84CC16",
+  "#F97316",
+  "#06B6D4",
+  "#8B5CF6",
+] as const;
+
+const UPPER_TOKENS = new Set(["llm", "ai", "api", "gpt", "oss", "cpu", "gpu"]);
+
+function fnv1a32(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i) & 0xff;
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+
+export function humanizeProviderId(id: string): string {
+  return id
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) => {
+      const lower = part.toLowerCase();
+      if (UPPER_TOKENS.has(lower)) return lower.toUpperCase();
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(" ") || id;
+}
+
+export function getProviderDef(id: ProviderId): ProviderDef {
+  const known = KNOWN_PROVIDER_MAP.get(id);
+  if (known) return known;
+  const extra = EXTRA_KNOWN_NAMES[id.toLowerCase()];
+  if (extra) return { id, name: extra.name, color: extra.color, sample: [1, 100] };
+  const color = DYNAMIC_PALETTE[fnv1a32(id.toLowerCase()) % DYNAMIC_PALETTE.length];
+  return { id, name: humanizeProviderId(id), color, sample: [1, 100] };
+}
+
+/**
+ * Dynamically builds the provider list from the Hub snapshot + pinned IDs.
+ * Falls back to KNOWN_PROVIDERS only when no Hub snapshot is available yet.
+ */
+export function resolveProviders(
+  snapshot?: HubSnapshot | null,
+  pinned?: readonly ProviderId[] | null
+): ProviderDef[] {
+  const snapKeys = Object.keys(snapshot?.providers ?? {});
+  if (!snapKeys.length) {
+    const baseIds = new Set<string>(KNOWN_PROVIDERS.map((p) => p.id));
+    const extras = (pinned ?? []).filter((id) => !baseIds.has(id)).map(getProviderDef);
+    return [...KNOWN_PROVIDERS, ...extras];
+  }
+
+  const allIds = new Set<string>(snapKeys);
+  for (const pid of pinned ?? []) {
+    if (allIds.has(pid) || snapKeys.includes(pid)) allIds.add(pid);
+  }
+
+  const knownOrder = new Map(KNOWN_PROVIDERS.map((p, idx) => [p.id, idx]));
+  return Array.from(allIds)
+    .sort((a, b) => {
+      const ia = knownOrder.get(a);
+      const ib = knownOrder.get(b);
+      if (ia !== undefined && ib !== undefined) return ia - ib;
+      if (ia !== undefined) return -1;
+      if (ib !== undefined) return 1;
+      return a.localeCompare(b);
+    })
+    .map(getProviderDef);
+}
 
 const PLAN_LABELS: Readonly<Record<string, string>> = {
   max_20x: "Max 20x",

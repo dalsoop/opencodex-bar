@@ -2,10 +2,10 @@ import { getLocale, setLocale, t, translateBackendError } from "./i18n";
 import {
   DEFAULT_HUB,
   DEFAULT_PINNED,
-  PROVIDERS,
   countAccounts,
   isUsable,
   primaryRemaining,
+  resolveProviders,
 } from "./providers";
 import {
   closeOnboarding,
@@ -172,7 +172,9 @@ function goTo(next: SetupStep): void {
   if (step === 2) {
     setSetupMode(setupMode);
   }
-  if (step === 3) renderHud();
+  if (step === 3) {
+    renderPins(selectedPins().length ? selectedPins() : (currentConfig.pinned?.length ? currentConfig.pinned : DEFAULT_PINNED));
+  }
 
   const focusMap: Record<SetupStep, string> = {
     1: byId<HTMLInputElement>("chk-consent").checked ? "btn-start" : "chk-consent",
@@ -226,7 +228,7 @@ function renderHud(): void {
   const selected = selectedPins();
   const hud = byId("ob-hud");
   hud.innerHTML = "";
-  for (const prov of PROVIDERS.filter((p) => selected.includes(p.id))) {
+  for (const prov of resolveProviders(snapshot, selected).filter((p) => selected.includes(p.id))) {
     const [count, pct] = hudSlot(prov);
 
     const num = document.createElement("span");
@@ -261,7 +263,7 @@ function renderClock(): void {
 function renderPins(pinned: readonly ProviderId[]): void {
   const grid = byId("ob-pin-toggles");
   grid.innerHTML = "";
-  for (const prov of PROVIDERS) {
+  for (const prov of resolveProviders(snapshot, pinned)) {
     const label = document.createElement("label");
     label.className = "ob-pin";
     label.style.setProperty("--c", prov.color);

@@ -1,10 +1,4 @@
-export type ProviderId =
-  | "google-antigravity"
-  | "xai"
-  | "anthropic"
-  | "openai"
-  | "cursor"
-  | "local-llm";
+export type ProviderId = string;
 
 export type LocaleCode = "en" | "ko";
 export type LanguagePref = "auto" | LocaleCode;

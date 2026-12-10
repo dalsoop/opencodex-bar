@@ -2,13 +2,13 @@ import { getLocale, setLocale, t, translateBackendError } from "./i18n";
 import {
   DEFAULT_HUB,
   DEFAULT_PINNED,
-  PROVIDERS,
   displayName,
   fmtPlan,
   fmtReset,
   formatSubWindowLabel,
   isUsable,
   primaryWindow,
+  resolveProviders,
   toRemaining,
 } from "./providers";
 import {
@@ -64,9 +64,10 @@ function renderMain(): void {
 
     const pinned = currentConfig?.pinned ?? [];
     const provMap = currentSnapshot?.providers ?? {};
+    const activeProviders = resolveProviders(currentSnapshot, pinned);
     const ordered = [
-      ...PROVIDERS.filter((p) => pinned.includes(p.id)),
-      ...PROVIDERS.filter((p) => !pinned.includes(p.id)),
+      ...activeProviders.filter((p) => pinned.includes(p.id)),
+      ...activeProviders.filter((p) => !pinned.includes(p.id)),
     ];
 
     ordered.forEach((prov, pIdx) => {
@@ -121,7 +122,7 @@ function renderMain(): void {
         const dimmed = paused || exhausted;
         const barCol = reauth ? "#FF3B30" : dimmed ? "#8E8E93" : prov.color;
         const idSuffix = a.idSuffix ?? "";
-        const canSwitch = !a.active && !reauth && idSuffix.length >= 4 && prov.id !== "local-llm";
+        const canSwitch = accs.length > 1 && !a.active && !reauth && idSuffix.length >= 4;
 
         const line = document.createElement("div");
         line.className = `acc-line ${dimmed ? "dimmed" : ""} ${canSwitch ? "clickable" : ""}`;
@@ -265,7 +266,7 @@ function renderSettings(): void {
 
   const grid = byId<HTMLElement>("pin-toggles");
   grid.innerHTML = "";
-  for (const prov of PROVIDERS) {
+  for (const prov of resolveProviders(currentSnapshot, currentConfig.pinned)) {
     const lbl = document.createElement("label");
     lbl.className = "pin-item";
     const cb = document.createElement("input");
