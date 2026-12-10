@@ -65,8 +65,21 @@ fn brand_rgb(pid: &str) -> (u8, u8, u8) {
     }
 }
 
+fn provider_display_name(pid: &str) -> &'static str {
+    match pid {
+        "google-antigravity" => "Antigravity",
+        "xai" => "Grok",
+        "anthropic" => "Claude",
+        "openai" => "Codex",
+        "cursor" => "Cursor",
+        "local-llm" => "Local LLM",
+        _ => "Provider",
+    }
+}
+
 fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
     let mut slots = Vec::new();
+    let mut tip_parts = Vec::new();
     for pid in &cfg.pinned {
         let rgb = brand_rgb(pid);
         if let Some(s) = snap {
@@ -77,6 +90,14 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
                 Some(a) => (primary_remaining(&a.quota), a.needs_reauth),
                 None => (None, false),
             };
+            let pct_txt = if reauth {
+                "re-auth".to_string()
+            } else if let Some(p) = rem {
+                format!("{}%", p)
+            } else {
+                "N/A".to_string()
+            };
+            tip_parts.push(format!("{} {} ({}/{})", provider_display_name(pid), pct_txt, usable, accs.len()));
             slots.push(BarSlot {
                 remaining_pct: rem,
                 needs_reauth: reauth,
@@ -96,6 +117,12 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
     let img = render_tray_image(&slots, stale);
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let _ = tray.set_icon(Some(img));
+        let tooltip = if tip_parts.is_empty() {
+            "OpenCodex Bar".to_string()
+        } else {
+            format!("OpenCodex Bar — {}", tip_parts.join(" · "))
+        };
+        let _ = tray.set_tooltip(Some(tooltip));
     }
 }
 
@@ -174,7 +201,28 @@ async fn update_config(
 async fn resize_popover(app: AppHandle, height: f64) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("popover") {
         let clamped = height.clamp(220.0, 780.0);
+        let old_pos = win.outer_position().ok();
+        let old_size = win.outer_size().ok();
+        let scale = win.scale_factor().unwrap_or(1.0);
         let _ = win.set_size(tauri::LogicalSize::new(470.0, clamped));
+        // If anchored in the lower half of the monitor (e.g. Windows bottom taskbar), keep bottom edge stable.
+        if let (Some(pos), Some(sz)) = (old_pos, old_size) {
+            if let Ok(Some(mon)) = win.current_monitor().or_else(|_| win.primary_monitor()) {
+                let mp = mon.position();
+                let ms = mon.size();
+                let mid_y = mp.y as f64 + ms.height as f64 / 2.0;
+                let center_y = pos.y as f64 + sz.height as f64 / 2.0;
+                if center_y > mid_y {
+                    let new_h = (clamped * scale).round() as i32;
+                    let bottom = pos.y + sz.height as i32;
+                    let margin = (8.0 * scale).round() as i32;
+                    let min_y = mp.y + margin;
+                    let max_y = (mp.y + ms.height as i32 - new_h - margin).max(min_y);
+                    let new_y = (bottom - new_h).clamp(min_y, max_y);
+                    let _ = win.set_position(PhysicalPosition::new(pos.x, new_y));
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -207,10 +255,48 @@ fn toggle_popover(app: &AppHandle, click_pos: Option<PhysicalPosition<f64>>) {
             let _ = win.hide();
         } else {
             if let Some(pos) = click_pos {
-                let scale = win.scale_factor().unwrap_or(2.0);
-                let win_w = 470.0 * scale;
-                let x = (pos.x - win_w / 2.0).max(8.0) as i32;
-                let y = (pos.y + 8.0 * scale) as i32;
+                let scale = win.scale_factor().unwrap_or(1.0);
+                let sz = win.outer_size().ok();
+                let win_w = sz.map(|s| s.width as f64).unwrap_or(470.0 * scale);
+                let win_h = sz.map(|s| s.height as f64).unwrap_or(480.0 * scale);
+                let gap = 8.0 * scale;
+                let margin = 8.0 * scale;
+
+                let mon_bounds = win
+                    .available_monitors()
+                    .ok()
+                    .and_then(|mons| {
+                        mons.into_iter().find(|m| {
+                            let mp = m.position();
+                            let ms = m.size();
+                            pos.x >= mp.x as f64
+                                && pos.x <= (mp.x as f64 + ms.width as f64)
+                                && pos.y >= mp.y as f64
+                                && pos.y <= (mp.y as f64 + ms.height as f64)
+                        })
+                    })
+                    .or_else(|| win.current_monitor().ok().flatten())
+                    .or_else(|| win.primary_monitor().ok().flatten());
+
+                let (x, y) = if let Some(mon) = mon_bounds {
+                    let mp = mon.position();
+                    let ms = mon.size();
+                    let min_x = mp.x as f64 + margin;
+                    let max_x = (mp.x as f64 + ms.width as f64 - win_w - margin).max(min_x);
+                    let min_y = mp.y as f64 + margin;
+                    let max_y = (mp.y as f64 + ms.height as f64 - win_h - margin).max(min_y);
+
+                    let raw_x = pos.x - win_w / 2.0;
+                    let is_bottom_tray = pos.y > (mp.y as f64 + ms.height as f64 / 2.0);
+                    let raw_y = if is_bottom_tray {
+                        pos.y - win_h - gap
+                    } else {
+                        pos.y + gap
+                    };
+                    (raw_x.clamp(min_x, max_x) as i32, raw_y.clamp(min_y, max_y) as i32)
+                } else {
+                    ((pos.x - win_w / 2.0).max(margin) as i32, (pos.y + gap) as i32)
+                };
                 let _ = win.set_position(PhysicalPosition::new(x, y));
             }
             let _ = win.show();

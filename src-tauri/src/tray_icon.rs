@@ -68,6 +68,18 @@ fn fill_pill(buf: &mut [u8], w: usize, h: usize, x0: i32, y0: i32, pw: i32, ph: 
 }
 
 pub fn render_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
+    #[cfg(target_os = "macos")]
+    {
+        render_wide_tray_image(slots, stale)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        render_square_tray_image(slots, stale)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn render_wide_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
     let col_w: i32 = 38;
     let col_gap: i32 = 6;
     let n = slots.len().max(1) as i32;
@@ -131,6 +143,117 @@ pub fn render_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
                             );
                         }
                     }
+                }
+            }
+        }
+    }
+
+    Image::new_owned(buf, w as u32, h as u32)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn fill_rounded_rect(buf: &mut [u8], w: usize, h: usize, x0: i32, y0: i32, rw: i32, rh: i32, rad: f32, col: (u8, u8, u8, u8)) {
+    for y in y0..(y0 + rh) {
+        let fy = y as f32 + 0.5;
+        let cy = if fy < y0 as f32 + rad {
+            (y0 as f32 + rad) - fy
+        } else if fy > (y0 + rh) as f32 - rad {
+            fy - ((y0 + rh) as f32 - rad)
+        } else {
+            0.0
+        };
+        for x in x0..(x0 + rw) {
+            let fx = x as f32 + 0.5;
+            let cx = if fx < x0 as f32 + rad {
+                (x0 as f32 + rad) - fx
+            } else if fx > (x0 + rw) as f32 - rad {
+                fx - ((x0 + rw) as f32 - rad)
+            } else {
+                0.0
+            };
+            let dist = (cx * cx + cy * cy).sqrt();
+            if dist <= rad - 0.5 {
+                blend(buf, w, h, x, y, col.0, col.1, col.2, col.3);
+            } else if dist < rad + 0.5 {
+                let cov = (rad + 0.5 - dist).clamp(0.0, 1.0);
+                blend(buf, w, h, x, y, col.0, col.1, col.2, (col.3 as f32 * cov) as u8);
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn render_square_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
+    let w: usize = 32;
+    let h: usize = 32;
+    let mut buf = vec![0u8; w * h * 4];
+    let alpha_scale = if stale { 0.55f32 } else { 1.0f32 };
+
+    // Rounded dark HUD tile background for crisp visibility on both light & dark taskbars
+    fill_rounded_rect(&mut buf, w, h, 1, 1, 30, 30, 6.0, (24, 24, 28, (235.0 * alpha_scale) as u8));
+
+    let visible: Vec<&BarSlot> = slots.iter().take(3).collect();
+    if visible.len() == 1 {
+        let slot = visible[0];
+        let (br, bg, bb) = slot.brand_rgb;
+        let col = if slot.needs_reauth && slot.usable_count == 0 {
+            (255, 59, 48, (245.0 * alpha_scale) as u8)
+        } else if slot.usable_count == 0 || matches!(slot.remaining_pct, Some(p) if p <= 0) {
+            (142, 142, 147, (210.0 * alpha_scale) as u8)
+        } else {
+            (br, bg, bb, (255.0 * alpha_scale) as u8)
+        };
+        let ch = if slot.usable_count <= 9 {
+            char::from_digit(slot.usable_count as u32, 10).unwrap_or('0')
+        } else {
+            '+'
+        };
+        let glyph = digit_glyph(ch);
+        let sx = 2;
+        let sy = 2;
+        let dx = (w as i32 - 5 * sx) / 2;
+        let dy0 = 4;
+        for (dy, row) in glyph.iter().enumerate() {
+            for (gx, byte) in row.bytes().enumerate() {
+                if byte == b'1' {
+                    for py in 0..sy {
+                        for px in 0..sx {
+                            blend(&mut buf, w, h, dx + gx as i32 * sx + px, dy0 + dy as i32 * sy + py, col.0, col.1, col.2, col.3);
+                        }
+                    }
+                }
+            }
+        }
+        let bx = 4;
+        let bw = 24;
+        let bh = 6;
+        let by = 22;
+        fill_pill(&mut buf, w, h, bx, by, bw, bh, (142, 142, 147, 95));
+        if slot.needs_reauth && slot.usable_count == 0 {
+            fill_pill(&mut buf, w, h, bx, by, bw, bh, col);
+        } else if slot.usable_count > 0 {
+            let pct = slot.remaining_pct.unwrap_or(100);
+            if pct > 0 {
+                let fw = ((bw as f32 * (pct as f32 / 100.0)).round() as i32).max(bh);
+                fill_pill(&mut buf, w, h, bx, by, fw, bh, col);
+            }
+        }
+    } else {
+        let count = visible.len().max(1);
+        let (bh, gap, start_y) = if count == 2 { (8, 5, 6) } else { (6, 3, 4) };
+        let bx = 4;
+        let bw = 24;
+        for (idx, slot) in visible.iter().enumerate() {
+            let by = start_y + idx as i32 * (bh + gap);
+            fill_pill(&mut buf, w, h, bx, by, bw, bh, (142, 142, 147, 95));
+            let (br, bg, bb) = slot.brand_rgb;
+            if slot.needs_reauth && slot.usable_count == 0 {
+                fill_pill(&mut buf, w, h, bx, by, bw, bh, (255, 59, 48, (240.0 * alpha_scale) as u8));
+            } else if slot.usable_count > 0 {
+                let pct = slot.remaining_pct.unwrap_or(100);
+                if pct > 0 {
+                    let fw = ((bw as f32 * (pct as f32 / 100.0)).round() as i32).max(bh);
+                    fill_pill(&mut buf, w, h, bx, by, fw, bh, (br, bg, bb, (255.0 * alpha_scale) as u8));
                 }
             }
         }
