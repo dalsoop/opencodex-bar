@@ -1,0 +1,77 @@
+export type ProviderId =
+  | "google-antigravity"
+  | "xai"
+  | "anthropic"
+  | "openai"
+  | "cursor"
+  | "local-llm";
+
+export type LocaleCode = "en" | "ko";
+export type LanguagePref = "auto" | LocaleCode;
+
+export interface ProviderDef {
+  readonly id: ProviderId;
+  readonly name: string;
+  readonly color: string;
+  readonly sample: readonly [usable: number, remainingPct: number];
+}
+
+export interface CustomWindow {
+  label?: string | null;
+  percent?: number | null;
+  resetAt?: number | null;
+}
+
+export interface AccountQuota {
+  fiveHourPercent?: number | null;
+  fiveHourResetAt?: number | null;
+  weeklyPercent?: number | null;
+  weeklyResetAt?: number | null;
+  monthlyPercent?: number | null;
+  monthlyResetAt?: number | null;
+  customWindows?: CustomWindow[] | null;
+}
+
+export interface HubAccount {
+  idSuffix?: string | null;
+  label?: string | null;
+  email?: string | null;
+  plan?: string | null;
+  active?: boolean;
+  paused?: boolean;
+  needsReauth?: boolean;
+  health?: string | null;
+  quota?: AccountQuota | null;
+}
+
+export interface HubSnapshot {
+  fetchedAt?: string | null;
+  authSource?: string | null;
+  error?: string | null;
+  providers?: Partial<Record<ProviderId, HubAccount[]>> | null;
+}
+
+export interface AppConfig {
+  hubBase: string;
+  pinned: ProviderId[];
+  refreshIntervalSec: number;
+  language: LanguagePref;
+  onboardingCompleted: boolean;
+  readKey: string;
+  cfAccessClientId: string;
+  cfAccessClientSecret: string;
+}
+
+export interface GetStateResponse {
+  config: AppConfig;
+  snapshot: HubSnapshot | null;
+  configPath?: string;
+  exePath?: string;
+}
+
+export interface ReloadResponse {
+  config?: AppConfig;
+  snapshot?: HubSnapshot | null;
+  configPath?: string;
+  exePath?: string;
+}

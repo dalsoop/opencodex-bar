@@ -1,0 +1,75 @@
+import type {
+  AppConfig,
+  GetStateResponse,
+  HubSnapshot,
+  ProviderId,
+  ReloadResponse,
+} from "./types";
+
+interface TauriEvent<T> {
+  payload: T;
+}
+
+interface TauriGlobal {
+  core: {
+    invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>;
+  };
+  event: {
+    listen<T>(event: string, handler: (event: TauriEvent<T>) => void): Promise<() => void>;
+  };
+  opener: {
+    openUrl(url: string): Promise<void>;
+  };
+}
+
+declare global {
+  interface Window {
+    __TAURI__: TauriGlobal;
+  }
+}
+
+export function getState(): Promise<GetStateResponse> {
+  return window.__TAURI__.core.invoke<GetStateResponse>("get_state");
+}
+
+export function refreshNow(): Promise<HubSnapshot> {
+  return window.__TAURI__.core.invoke<HubSnapshot>("refresh_now");
+}
+
+export function updateConfig(config: AppConfig): Promise<HubSnapshot> {
+  return window.__TAURI__.core.invoke<HubSnapshot>("update_config", { config });
+}
+
+export function togglePin(provider: ProviderId): Promise<AppConfig> {
+  return window.__TAURI__.core.invoke<AppConfig>("toggle_pin", { provider });
+}
+
+export function switchAccount(provider: ProviderId, idSuffix: string): Promise<HubSnapshot> {
+  return window.__TAURI__.core.invoke<HubSnapshot>("switch_account", { provider, idSuffix });
+}
+
+export function resizePopover(height: number): Promise<void> {
+  return window.__TAURI__.core.invoke<void>("resize_popover", { height });
+}
+
+export function openOnboarding(): Promise<void> {
+  return window.__TAURI__.core.invoke<void>("open_onboarding");
+}
+
+export function closeOnboarding(): Promise<void> {
+  return window.__TAURI__.core.invoke<void>("close_onboarding");
+}
+
+export function reloadConfigAndRefresh(): Promise<ReloadResponse> {
+  return window.__TAURI__.core.invoke<ReloadResponse>("reload_config_and_refresh");
+}
+
+export function onSnapshotUpdated(handler: (snapshot: HubSnapshot) => void): Promise<() => void> {
+  return window.__TAURI__.event.listen<HubSnapshot>("snapshot-updated", (e) => {
+    handler(e.payload);
+  });
+}
+
+export function openExternalUrl(url: string): Promise<void> {
+  return window.__TAURI__.opener.openUrl(url);
+}

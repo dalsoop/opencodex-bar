@@ -25,84 +25,6 @@
 
       <main id="view-main" class="menu-list"></main>
 
-      <main id="view-onboarding" class="onboarding-view hidden">
-        <div class="ob-progress">
-          <div class="ob-dots">
-            <span class="ob-dot" data-ob-dot="1"></span>
-            <span class="ob-dot" data-ob-dot="2"></span>
-            <span class="ob-dot" data-ob-dot="3"></span>
-          </div>
-          <span id="ob-step-label" class="hint"></span>
-        </div>
-
-        <section id="ob-step-1" class="ob-step">
-          <div class="ob-hero">
-            <div class="ob-logo">
-              <i style="background:#4285F4"></i>
-              <i style="background:#38BDF8"></i>
-              <i style="background:#D97757"></i>
-              <i style="background:#10A37F"></i>
-            </div>
-            <h2 class="ob-title" data-i18n="onboarding.welcomeTitle">Welcome to OpenCodex Bar</h2>
-            <p class="ob-desc" data-i18n="onboarding.welcomeDesc"></p>
-          </div>
-          <div class="settings-card">
-            <div class="section-label" data-i18n="settings.language">Language</div>
-            <select id="ob-language" class="input">
-              <option value="auto" data-i18n="settings.langAuto">Auto (System)</option>
-              <option value="en">English</option>
-              <option value="ko">한국어</option>
-            </select>
-          </div>
-          <div class="ob-warn" data-i18n="onboarding.disclaimer"></div>
-          <div class="ob-actions">
-            <span></span>
-            <button id="ob-next-1" class="primary-btn" type="button" data-i18n="onboarding.getStarted">Get Started →</button>
-          </div>
-        </section>
-
-        <section id="ob-step-2" class="ob-step hidden">
-          <h2 class="ob-title" data-i18n="onboarding.connectTitle">Connect to Your Hub</h2>
-          <p class="ob-desc" data-i18n="onboarding.connectDesc"></p>
-          <div class="settings-card">
-            <div class="section-label" data-i18n="settings.hubServer">Hub / Proxy Server</div>
-            <div class="preset-row">
-              <button type="button" class="pill-btn" data-ob-hub="http://127.0.0.1:10100" data-i18n="settings.localPreset">Local (127.0.0.1:10100)</button>
-            </div>
-            <input id="ob-hub" type="url" class="input" placeholder="https://opencodex.example.com" />
-            <input id="ob-read-key" type="password" class="input" data-i18n-placeholder="settings.readKeyPlaceholder" placeholder="Hub Read Key (manual override)" />
-            <details class="ob-details">
-              <summary data-i18n="onboarding.cfOptional">Cloudflare Access (optional)</summary>
-              <div class="row-2" style="margin-top:6px">
-                <input id="ob-cf-id" type="text" class="input" placeholder="CF-Access-Client-Id" />
-                <input id="ob-cf-secret" type="password" class="input" placeholder="CF-Access-Client-Secret" />
-              </div>
-            </details>
-          </div>
-          <div id="ob-conn-msg" class="hint"></div>
-          <div class="ob-actions">
-            <button id="ob-back-2" class="pill-btn ob-btn-fit" type="button" data-i18n="onboarding.back">← Back</button>
-            <div class="ob-actions-right">
-              <button id="ob-skip-2" class="pill-btn ob-btn-fit" type="button" data-i18n="onboarding.skip">Skip</button>
-              <button id="ob-test-2" class="primary-btn" type="button" data-i18n="onboarding.testContinue">Test &amp; Continue →</button>
-            </div>
-          </div>
-        </section>
-
-        <section id="ob-step-3" class="ob-step hidden">
-          <h2 class="ob-title" data-i18n="onboarding.hudTitle">Choose Menu Bar Providers</h2>
-          <p class="ob-desc" data-i18n="onboarding.hudDesc"></p>
-          <div id="ob-hud-preview" class="ob-hud-preview"></div>
-          <div class="settings-card">
-            <div id="ob-pin-toggles" class="pin-grid"></div>
-          </div>
-          <div class="ob-actions">
-            <button id="ob-back-3" class="pill-btn ob-btn-fit" type="button" data-i18n="onboarding.back">← Back</button>
-            <button id="ob-finish-3" class="primary-btn" type="button" data-i18n="onboarding.finish">Finish &amp; Open HUD</button>
-          </div>
-        </section>
-      </main>
-
       <main id="view-settings" class="settings-view hidden">
         <div class="settings-card">
           <div class="section-label" data-i18n="settings.hubServer">Hub / Proxy Server</div>
@@ -162,7 +84,6 @@
         </div>
       </footer>
     </div>
-    <script src="i18n.js"></script>
-    <script src="app.js"></script>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
