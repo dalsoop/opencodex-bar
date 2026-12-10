@@ -40,36 +40,57 @@
 
     <section class="ob-step" data-step="2" hidden>
       <div class="ob-body">
-        <h1 class="ob-heading" data-i18n="onboarding.connectTitle">Connect to Your Hub</h1>
-
-        <label class="ob-label" for="ob-hub" data-i18n="onboarding.labelHubUrl">Hub URL</label>
-        <div class="ob-field">
-          <input id="ob-hub" type="url" class="ob-input" placeholder="https://opencodex.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
-          <button id="btn-local-preset" class="ob-inline" type="button" data-i18n="onboarding.localBtn" data-i18n-title="settings.localPreset">Local</button>
+        <div class="ob-step2-head">
+          <h1 class="ob-heading" data-i18n="onboarding.connectTitle">Connect to Your Hub</h1>
+          <div class="ob-seg" role="tablist">
+            <button id="tab-agent" type="button" role="tab" aria-selected="true" data-mode="agent" data-i18n="onboarding.modeAgent">AI Agent Setup</button>
+            <button id="tab-manual" type="button" role="tab" aria-selected="false" data-mode="manual" data-i18n="onboarding.modeManual">Manual Setup</button>
+          </div>
         </div>
 
-        <label class="ob-label" for="ob-read-key" data-i18n="onboarding.labelReadKey">Read Key</label>
-        <input id="ob-read-key" type="password" class="ob-input" autocomplete="off" spellcheck="false" />
-
-        <button id="btn-cf-toggle" class="ob-disclosure" type="button" aria-expanded="false" aria-controls="ob-cf-fields">
-          <svg class="ob-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
-          <span data-i18n="onboarding.cfOptional">Cloudflare Access (optional)</span>
-        </button>
-        <div id="ob-cf-fields" class="ob-pair" hidden>
-          <input id="ob-cf-id" type="text" class="ob-input" data-i18n-placeholder="onboarding.cfClientId" data-i18n-aria="onboarding.cfClientId" placeholder="Client ID" autocomplete="off" autocapitalize="off" spellcheck="false" />
-          <input id="ob-cf-secret" type="password" class="ob-input" data-i18n-placeholder="onboarding.cfClientSecret" data-i18n-aria="onboarding.cfClientSecret" placeholder="Client Secret" autocomplete="off" spellcheck="false" />
+        <div id="pane-agent" class="ob-pane">
+          <p class="ob-agent-desc" data-i18n="onboarding.agentDesc"></p>
+          <pre id="ob-agent-prompt" class="ob-prompt-box"></pre>
+          <div class="ob-agent-bar">
+            <button id="btn-copy-prompt" class="ob-primary" type="button" data-i18n="onboarding.copyPrompt">Copy Prompt</button>
+            <button id="btn-check-now" class="ob-text" type="button" data-i18n="onboarding.checkNow">Check Now</button>
+          </div>
+          <p id="ob-agent-status" class="ob-status" data-state="pending" role="status" aria-live="polite">
+            <span class="ob-status-dot" aria-hidden="true"></span>
+            <span id="ob-agent-msg" class="ob-status-text"></span>
+          </p>
         </div>
 
-        <p id="ob-conn" class="ob-status" data-state="pending" role="status" aria-live="polite">
-          <span class="ob-status-dot" aria-hidden="true"></span>
-          <span id="ob-conn-msg" class="ob-status-text"></span>
-        </p>
+        <div id="pane-manual" class="ob-pane" hidden>
+          <label class="ob-label" for="ob-hub" data-i18n="onboarding.labelHubUrl">Hub URL</label>
+          <div class="ob-field">
+            <input id="ob-hub" type="url" class="ob-input" placeholder="https://opencodex.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <button id="btn-local-preset" class="ob-inline" type="button" data-i18n="onboarding.localBtn" data-i18n-title="settings.localPreset">Local</button>
+          </div>
+
+          <label class="ob-label" for="ob-read-key" data-i18n="onboarding.labelReadKey">Read Key</label>
+          <input id="ob-read-key" type="password" class="ob-input" autocomplete="off" spellcheck="false" />
+
+          <button id="btn-cf-toggle" class="ob-disclosure" type="button" aria-expanded="false" aria-controls="ob-cf-fields">
+            <svg class="ob-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            <span data-i18n="onboarding.cfOptional">Cloudflare Access (optional)</span>
+          </button>
+          <div id="ob-cf-fields" class="ob-pair" hidden>
+            <input id="ob-cf-id" type="text" class="ob-input" data-i18n-placeholder="onboarding.cfClientId" data-i18n-aria="onboarding.cfClientId" placeholder="Client ID" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <input id="ob-cf-secret" type="password" class="ob-input" data-i18n-placeholder="onboarding.cfClientSecret" data-i18n-aria="onboarding.cfClientSecret" placeholder="Client Secret" autocomplete="off" spellcheck="false" />
+          </div>
+
+          <p id="ob-conn" class="ob-status" data-state="pending" role="status" aria-live="polite">
+            <span class="ob-status-dot" aria-hidden="true"></span>
+            <span id="ob-conn-msg" class="ob-status-text"></span>
+          </p>
+        </div>
       </div>
       <footer class="ob-foot">
         <button class="ob-text" type="button" data-go="1" data-i18n="onboarding.back">← Back</button>
         <span class="ob-foot-end">
           <button id="btn-skip" class="ob-text" type="button" data-i18n="onboarding.skip">Skip</button>
-          <button id="btn-connect" class="ob-primary" type="button"></button>
+          <button id="btn-connect" class="ob-primary" type="button" hidden></button>
         </span>
       </footer>
     </section>

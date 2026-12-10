@@ -21,7 +21,11 @@ const $ = (id) => document.getElementById(id);
 
 let currentConfig = null;
 let snapshot = null;
+let configPathStr = "";
 let step = 1;
+let setupMode = "agent";
+let agentPollTimer = null;
+let agentPolling = false;
 // "pending" | "busy" | "done" | "error"
 let hubState = "pending";
 // Kept as a function so the message follows a language change.
@@ -46,16 +50,112 @@ function renderLang() {
   });
 }
 
+function buildAgentPrompt() {
+  const p = configPathStr || "~/Library/Application Support/opencodex-bar/config.json";
+  if (getLocale() === "ko") {
+    return `OpenCodex Bar를 내 OpenCodex Hub에 연결해줘.\n설정 파일: ${p}\n내 Hub 주소와 Read Key(필요시 CF Access)를 찾아 아래 JSON으로 저장(권한 600)해줘:\n{"hubBase":"https://...","readKey":"...","onboardingCompleted":true}`;
+  }
+  return `Connect OpenCodex Bar to my OpenCodex Hub.\nConfig file: ${p}\nFind my Hub URL and Read Key (and CF Access if used), then write this JSON (mode 0600):\n{"hubBase":"https://...","readKey":"...","onboardingCompleted":true}`;
+}
+
+function renderAgentPane() {
+  const pre = $("ob-agent-prompt");
+  if (pre) pre.textContent = buildAgentPrompt();
+  const st = $("ob-agent-status");
+  const msg = $("ob-agent-msg");
+  if (!st || !msg) return;
+  if (hubState === "done") {
+    st.dataset.state = "done";
+    msg.textContent = hubMessage ? hubMessage() : t("onboarding.connectedCount", { count: countAccounts(snapshot) });
+  } else if (hubState === "error") {
+    st.dataset.state = "error";
+    msg.textContent = hubMessage ? hubMessage() : "";
+  } else {
+    st.dataset.state = "pending";
+    msg.textContent = t("onboarding.agentWaiting");
+  }
+}
+
+function stopAgentPoll() {
+  if (agentPollTimer) {
+    clearInterval(agentPollTimer);
+    agentPollTimer = null;
+  }
+}
+
+async function pollAgentConfig(manualTrigger = false) {
+  if (agentPolling || closing || step !== 2 || setupMode !== "agent") return;
+  agentPolling = true;
+  if (manualTrigger) {
+    $("ob-agent-msg").textContent = t("settings.testing");
+  }
+  try {
+    const res = await invoke("reload_config_and_refresh");
+    if (res?.configPath) configPathStr = res.configPath;
+    if (res?.config) currentConfig = res.config;
+    const snap = res?.snapshot;
+    if (snap && !snap.error) {
+      snapshot = snap;
+      const count = countAccounts(snap);
+      setHubState("done", () => t("onboarding.connectedCount", { count }));
+      renderAgentPane();
+      stopAgentPoll();
+      advanceTimer = setTimeout(() => {
+        if (step === 2) goTo(3);
+      }, ADVANCE_DELAY_MS);
+    } else if (snap && snap.error && manualTrigger) {
+      setHubState("error", () => t("settings.errorPrefix", { err: translateBackendError(snap.error) }));
+      renderAgentPane();
+    } else {
+      renderAgentPane();
+    }
+  } catch (_) {
+    renderAgentPane();
+  } finally {
+    agentPolling = false;
+  }
+}
+
+function startAgentPoll() {
+  stopAgentPoll();
+  if (step === 2 && setupMode === "agent" && hubState !== "done") {
+    agentPollTimer = setInterval(() => pollAgentConfig(false), 2000);
+  }
+}
+
+function setSetupMode(mode) {
+  setupMode = mode === "manual" ? "manual" : "agent";
+  $("tab-agent").setAttribute("aria-selected", String(setupMode === "agent"));
+  $("tab-manual").setAttribute("aria-selected", String(setupMode === "manual"));
+  $("pane-agent").hidden = setupMode !== "agent";
+  $("pane-manual").hidden = setupMode !== "manual";
+  $("btn-connect").hidden = setupMode !== "manual";
+  if (setupMode === "agent") {
+    renderAgentPane();
+    startAgentPoll();
+  } else {
+    stopAgentPoll();
+  }
+}
+
 function goTo(next) {
   clearTimeout(advanceTimer);
+  stopAgentPoll();
   step = next;
   document.body.dataset.step = String(step);
   document.querySelectorAll(".ob-step").forEach((el) => {
     el.hidden = Number(el.dataset.step) !== step;
   });
   $("ob-progress").setAttribute("aria-label", t("onboarding.stepLabel", { step }));
+  if (step === 2) {
+    setSetupMode(setupMode);
+  }
   if (step === 3) renderHud();
-  const focusTarget = { 1: $("chk-consent").checked ? "btn-start" : "chk-consent", 2: "ob-hub", 3: "btn-finish" }[step];
+  const focusTarget = {
+    1: $("chk-consent").checked ? "btn-start" : "chk-consent",
+    2: setupMode === "agent" ? "btn-copy-prompt" : "ob-hub",
+    3: "btn-finish",
+  }[step];
   $(focusTarget).focus({ preventScroll: true });
 }
 
@@ -265,6 +365,7 @@ async function applyLocale(pref) {
   applyAriaI18n();
   renderLang();
   renderHubState();
+  renderAgentPane();
   renderClock();
 }
 
@@ -278,6 +379,28 @@ document.querySelectorAll(".ob-lang button").forEach((btn) => {
 document.querySelectorAll("[data-go]").forEach((btn) => {
   btn.onclick = () => goTo(Number(btn.dataset.go));
 });
+
+$("tab-agent").onclick = () => setSetupMode("agent");
+$("tab-manual").onclick = () => setSetupMode("manual");
+$("btn-check-now").onclick = () => pollAgentConfig(true);
+$("btn-copy-prompt").onclick = async () => {
+  const txt = buildAgentPrompt();
+  try {
+    await navigator.clipboard.writeText(txt);
+  } catch (_) {
+    const ta = document.createElement("textarea");
+    ta.value = txt;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+  const btn = $("btn-copy-prompt");
+  btn.textContent = t("onboarding.copied");
+  setTimeout(() => {
+    btn.textContent = t("onboarding.copyPrompt");
+  }, 1600);
+};
 
 $("chk-consent").addEventListener("change", (e) => {
   $("btn-start").disabled = !e.target.checked;
@@ -324,6 +447,7 @@ async function init() {
     initError = e;
   }
   currentConfig = st.config || {};
+  if (st.configPath) configPathStr = st.configPath;
   if (st.snapshot && !st.snapshot.error) snapshot = st.snapshot;
 
   await applyLocale(currentConfig.language || "auto");

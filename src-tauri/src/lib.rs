@@ -145,11 +145,41 @@ async fn refresh_inner(app: &AppHandle, state: &AppState) -> HubSnapshot {
 }
 
 #[tauri::command]
+async fn reload_config_and_refresh(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let cfg = load_config();
+    let creds = resolve_creds(&cfg);
+    {
+        let mut guard = state.lock().await;
+        guard.config = cfg.clone();
+        guard.creds = creds.clone();
+    }
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        if let Ok(menu) = build_tray_menu(&app, resolve_lang(&cfg.language)) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+    let snap = if creds.is_some() {
+        Some(refresh_inner(&app, &state).await)
+    } else {
+        None
+    };
+    Ok(serde_json::json!({
+        "config": cfg,
+        "snapshot": snap,
+        "configPath": hub::config_path().to_string_lossy(),
+    }))
+}
+
+#[tauri::command]
 async fn get_state(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let guard = state.lock().await;
     Ok(serde_json::json!({
         "config": guard.config,
         "snapshot": guard.snapshot,
+        "configPath": hub::config_path().to_string_lossy(),
     }))
 }
 
@@ -343,6 +373,7 @@ pub fn run() {
         .manage(shared)
         .invoke_handler(tauri::generate_handler![
             get_state,
+            reload_config_and_refresh,
             refresh_now,
             switch_account,
             update_config,

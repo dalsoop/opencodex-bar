@@ -80,5 +80,12 @@
   "onboarding.connectNext": "연결 후 다음 →",
   "onboarding.next": "다음 →",
   "onboarding.connIdle": "아직 연결되지 않음",
-  "onboarding.hudShort": "메뉴바 HUD"
+  "onboarding.hudShort": "메뉴바 HUD",
+  "onboarding.modeAgent": "에이전트 자동 설정",
+  "onboarding.modeManual": "수동 설정",
+  "onboarding.agentDesc": "아래 프롬프트를 Claude Code·Codex 등 AI 에이전트에 붙여넣으세요. config.json 변경을 자동 감지해 바로 연결합니다.",
+  "onboarding.copyPrompt": "프롬프트 복사",
+  "onboarding.copied": "복사됨!",
+  "onboarding.agentWaiting": "에이전트가 config.json을 작성하길 기다리는 중…",
+  "onboarding.checkNow": "지금 확인"
 }

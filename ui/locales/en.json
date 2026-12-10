@@ -80,5 +80,12 @@
   "onboarding.connectNext": "Connect & Next →",
   "onboarding.next": "Next →",
   "onboarding.connIdle": "Not connected yet",
-  "onboarding.hudShort": "Menu Bar HUD"
+  "onboarding.hudShort": "Menu Bar HUD",
+  "onboarding.modeAgent": "AI Agent Setup",
+  "onboarding.modeManual": "Manual Setup",
+  "onboarding.agentDesc": "Copy this prompt into Claude Code, Codex, or your AI agent. OpenCodex Bar watches config.json and connects automatically.",
+  "onboarding.copyPrompt": "Copy Prompt",
+  "onboarding.copied": "Copied!",
+  "onboarding.agentWaiting": "Waiting for agent to update config.json…",
+  "onboarding.checkNow": "Check Now"
 }
