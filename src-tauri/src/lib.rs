@@ -382,6 +382,15 @@ pub fn run() {
                 })
                 .build(app)?;
 
+            // First-run onboarding: if not yet completed and no credentials exist, open centered popover automatically.
+            if !cfg.onboarding_completed && resolve_creds(&cfg).is_none() {
+                if let Some(win) = app.get_webview_window("popover") {
+                    let _ = win.center();
+                    let _ = win.show();
+                    let _ = win.set_focus();
+                }
+            }
+
             // Initial refresh + background polling loop
             let app_bg = app.handle().clone();
             let st_bg = shared_setup.clone();

@@ -29,6 +29,8 @@ const PLAN_LABELS = {
 let currentConfig = null;
 let currentSnapshot = null;
 let settingsOpen = false;
+let onboardingOpen = false;
+let onboardingStep = 1;
 
 function fmtPlan(p) {
   if (!p) return "";
@@ -116,13 +118,87 @@ function fitHeight() {
   });
 }
 
+function renderOnboardingHudPreview(selectedIds) {
+  const box = document.getElementById("ob-hud-preview");
+  if (!box) return;
+  box.innerHTML = "";
+  const chosen = PROVIDERS.filter((p) => selectedIds.includes(p.id));
+  const list = chosen.length ? chosen : PROVIDERS.slice(0, 2);
+  list.forEach((prov, idx) => {
+    const slot = document.createElement("div");
+    slot.className = "ob-hud-slot";
+    const samplePct = [78, 95, 64, 88, 92, 100][idx % 6];
+    const sampleCnt = [2, 2, 1, 1, 1, 1][idx % 6];
+    slot.innerHTML = `<span class="ob-hud-num" style="color:${prov.color}">${sampleCnt}</span><span class="ob-hud-bar"><span class="ob-hud-fill" style="width:${samplePct}%;background:${prov.color}"></span></span>`;
+    box.appendChild(slot);
+  });
+}
+
+function renderOnboarding() {
+  const obView = document.getElementById("view-onboarding");
+  if (!obView) return;
+  obView.classList.toggle("hidden", !onboardingOpen);
+  if (!onboardingOpen) return;
+
+  document.getElementById("ob-step-label").textContent = t("onboarding.stepLabel", { step: onboardingStep });
+  document.querySelectorAll("[data-ob-dot]").forEach((dot) => {
+    dot.classList.toggle("active", Number(dot.dataset.obDot) <= onboardingStep);
+  });
+  [1, 2, 3].forEach((n) => {
+    document.getElementById(`ob-step-${n}`).classList.toggle("hidden", onboardingStep !== n);
+  });
+
+  if (currentConfig) {
+    document.getElementById("ob-language").value = currentConfig.language || "auto";
+    if (!document.getElementById("ob-hub").value) {
+      document.getElementById("ob-hub").value = currentConfig.hubBase || "http://127.0.0.1:10100";
+    }
+    if (!document.getElementById("ob-read-key").value && currentConfig.readKey) {
+      document.getElementById("ob-read-key").value = currentConfig.readKey;
+    }
+    if (!document.getElementById("ob-cf-id").value && currentConfig.cfAccessClientId) {
+      document.getElementById("ob-cf-id").value = currentConfig.cfAccessClientId;
+    }
+    if (!document.getElementById("ob-cf-secret").value && currentConfig.cfAccessClientSecret) {
+      document.getElementById("ob-cf-secret").value = currentConfig.cfAccessClientSecret;
+    }
+  }
+
+  if (onboardingStep === 3) {
+    const grid = document.getElementById("ob-pin-toggles");
+    grid.innerHTML = "";
+    const pinned = currentConfig?.pinned || ["google-antigravity", "xai"];
+    for (const prov of PROVIDERS) {
+      const lbl = document.createElement("label");
+      lbl.className = "pin-item";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.value = prov.id;
+      cb.checked = pinned.includes(prov.id);
+      cb.onchange = () => {
+        const sel = [...grid.querySelectorAll("input:checked")].map((el) => el.value);
+        renderOnboardingHudPreview(sel);
+      };
+      const span = document.createElement("span");
+      span.style.color = prov.color;
+      span.textContent = prov.name;
+      lbl.appendChild(cb);
+      lbl.appendChild(span);
+      grid.appendChild(lbl);
+    }
+    renderOnboardingHudPreview(pinned);
+  }
+  fitHeight();
+}
+
 function renderMain() {
   const root = document.getElementById("view-main");
-  root.classList.toggle("hidden", settingsOpen);
-  document.getElementById("view-settings").classList.toggle("hidden", !settingsOpen);
-  document.getElementById("btn-settings").classList.toggle("active", settingsOpen);
+  root.classList.toggle("hidden", settingsOpen || onboardingOpen);
+  document.getElementById("view-settings").classList.toggle("hidden", !settingsOpen || onboardingOpen);
+  document.getElementById("btn-settings").classList.toggle("active", settingsOpen && !onboardingOpen);
+  renderOnboarding();
 
-  if (!settingsOpen) {
+  if (!settingsOpen && !onboardingOpen) {
     root.innerHTML = "";
     if (currentSnapshot?.error) {
       const err = document.createElement("div");
@@ -328,8 +404,100 @@ function renderAll() {
 }
 
 document.getElementById("btn-settings").onclick = () => {
+  onboardingOpen = false;
   settingsOpen = !settingsOpen;
   renderMain();
+};
+
+document.getElementById("btn-run-wizard").onclick = () => {
+  settingsOpen = false;
+  onboardingOpen = true;
+  onboardingStep = 1;
+  document.getElementById("ob-conn-msg").textContent = "";
+  renderMain();
+};
+
+document.getElementById("ob-language").onchange = async (e) => {
+  if (currentConfig) currentConfig.language = e.target.value;
+  await setLocale(e.target.value);
+  renderAll();
+};
+
+document.querySelectorAll("[data-ob-hub]").forEach((btn) => {
+  btn.onclick = () => {
+    document.getElementById("ob-hub").value = btn.dataset.obHub;
+  };
+});
+
+document.getElementById("ob-next-1").onclick = () => {
+  onboardingStep = 2;
+  renderMain();
+};
+
+document.getElementById("ob-back-2").onclick = () => {
+  onboardingStep = 1;
+  renderMain();
+};
+
+document.getElementById("ob-skip-2").onclick = () => {
+  onboardingStep = 3;
+  renderMain();
+};
+
+document.getElementById("ob-test-2").onclick = async () => {
+  const nextCfg = {
+    hubBase: document.getElementById("ob-hub").value.trim() || "http://127.0.0.1:10100",
+    pinned: currentConfig?.pinned || ["google-antigravity", "xai"],
+    refreshIntervalSec: currentConfig?.refreshIntervalSec || 60,
+    language: document.getElementById("ob-language").value || "auto",
+    onboardingCompleted: false,
+    readKey: document.getElementById("ob-read-key").value.trim(),
+    cfAccessClientId: document.getElementById("ob-cf-id").value.trim(),
+    cfAccessClientSecret: document.getElementById("ob-cf-secret").value.trim(),
+  };
+  const msg = document.getElementById("ob-conn-msg");
+  msg.textContent = t("settings.testing");
+  try {
+    currentSnapshot = await invoke("update_config", { config: nextCfg });
+    currentConfig = nextCfg;
+    if (currentSnapshot.error) {
+      msg.textContent = t("settings.errorPrefix", { err: translateBackendError(currentSnapshot.error) });
+    } else {
+      const totalAccs = Object.values(currentSnapshot.providers || {}).reduce((sum, arr) => sum + (arr?.length || 0), 0);
+      msg.textContent = t("onboarding.connectedCount", { count: totalAccs });
+      onboardingStep = 3;
+      renderAll();
+    }
+  } catch (e) {
+    msg.textContent = translateBackendError(e);
+  }
+};
+
+document.getElementById("ob-back-3").onclick = () => {
+  onboardingStep = 2;
+  renderMain();
+};
+
+document.getElementById("ob-finish-3").onclick = async () => {
+  const checked = [...document.querySelectorAll("#ob-pin-toggles input:checked")].map((el) => el.value);
+  const nextCfg = {
+    hubBase: document.getElementById("ob-hub").value.trim() || currentConfig?.hubBase || "http://127.0.0.1:10100",
+    pinned: checked.length ? checked : ["google-antigravity", "xai"],
+    refreshIntervalSec: currentConfig?.refreshIntervalSec || 60,
+    language: document.getElementById("ob-language").value || currentConfig?.language || "auto",
+    onboardingCompleted: true,
+    readKey: document.getElementById("ob-read-key").value.trim() || currentConfig?.readKey || "",
+    cfAccessClientId: document.getElementById("ob-cf-id").value.trim() || currentConfig?.cfAccessClientId || "",
+    cfAccessClientSecret: document.getElementById("ob-cf-secret").value.trim() || currentConfig?.cfAccessClientSecret || "",
+  };
+  await setLocale(nextCfg.language);
+  try {
+    currentSnapshot = await invoke("update_config", { config: nextCfg });
+    currentConfig = nextCfg;
+  } catch (_) {}
+  onboardingOpen = false;
+  settingsOpen = false;
+  renderAll();
 };
 
 document.getElementById("btn-refresh").onclick = async () => {
@@ -356,6 +524,7 @@ document.getElementById("btn-save-settings").onclick = async () => {
     pinned: checked.length ? checked : ["google-antigravity", "xai"],
     refreshIntervalSec: Number(document.getElementById("inp-interval").value) || 60,
     language: document.getElementById("inp-language").value || "auto",
+    onboardingCompleted: true,
     readKey: document.getElementById("inp-read-key").value.trim(),
     cfAccessClientId: document.getElementById("inp-cf-id").value.trim(),
     cfAccessClientSecret: document.getElementById("inp-cf-secret").value.trim(),
@@ -397,11 +566,14 @@ async function init() {
   currentConfig = st.config;
   currentSnapshot = st.snapshot;
   await setLocale(currentConfig?.language || "auto");
-  renderAll();
   if (!currentSnapshot) {
     currentSnapshot = await invoke("refresh_now");
-    renderAll();
   }
+  if (!currentConfig?.onboardingCompleted && (!currentSnapshot || currentSnapshot.error === "err:no_auth_key")) {
+    onboardingOpen = true;
+    onboardingStep = 1;
+  }
+  renderAll();
   await listen("snapshot-updated", (e) => {
     currentSnapshot = e.payload;
     renderAll();

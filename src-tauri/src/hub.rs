@@ -20,6 +20,8 @@ pub struct AppConfig {
     #[serde(default = "default_language")]
     pub language: String,
     #[serde(default)]
+    pub onboarding_completed: bool,
+    #[serde(default)]
     pub read_key: String,
     #[serde(default)]
     pub cf_access_client_id: String,
@@ -34,6 +36,7 @@ impl Default for AppConfig {
             pinned: vec!["google-antigravity".to_string(), "xai".to_string()],
             refresh_interval_sec: 60,
             language: default_language(),
+            onboarding_completed: false,
             read_key: String::new(),
             cf_access_client_id: String::new(),
             cf_access_client_secret: String::new(),

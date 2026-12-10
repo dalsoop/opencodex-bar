@@ -52,5 +52,22 @@
   "error.jsonParse": "JSON parse error: {detail}",
   "error.http": "Hub HTTP {status}",
   "error.connect": "Connection failed: {detail}",
-  "error.switchFailed": "Switch failed (HTTP {status})"
+  "error.switchFailed": "Switch failed (HTTP {status})",
+
+  "action.runWizard": "Setup Wizard",
+  "onboarding.stepLabel": "Step {step} of 3",
+  "onboarding.welcomeTitle": "Welcome to OpenCodex Bar",
+  "onboarding.welcomeDesc": "Monitor your OpenCodex Hub account quotas and switch active accounts right from your menu bar.",
+  "onboarding.disclaimer": "Unofficial MIT open-source client. Using proxies or multi-account switchers carries policy/security risks and may result in account suspension. Use at your own risk.",
+  "onboarding.getStarted": "Get Started →",
+  "onboarding.connectTitle": "Connect to Your Hub",
+  "onboarding.connectDesc": "Enter your OpenCodex Hub URL and Read Key. Credentials are stored locally only.",
+  "onboarding.cfOptional": "Cloudflare Access (optional)",
+  "onboarding.testContinue": "Test & Continue →",
+  "onboarding.skip": "Skip",
+  "onboarding.back": "← Back",
+  "onboarding.connectedCount": "Connected ({count} accounts found)",
+  "onboarding.hudTitle": "Choose Menu Bar Providers",
+  "onboarding.hudDesc": "Select the providers you want pinned in your menu-bar HUD. You can change this anytime with ★.",
+  "onboarding.finish": "Finish & Open HUD"
 }

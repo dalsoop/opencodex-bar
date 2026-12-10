@@ -52,5 +52,22 @@
   "error.jsonParse": "JSON 파싱 오류: {detail}",
   "error.http": "허브 HTTP {status}",
   "error.connect": "연결 실패: {detail}",
-  "error.switchFailed": "전환 실패 (HTTP {status})"
+  "error.switchFailed": "전환 실패 (HTTP {status})",
+
+  "action.runWizard": "초기 설정 마법사",
+  "onboarding.stepLabel": "{step} / 3 단계",
+  "onboarding.welcomeTitle": "OpenCodex Bar에 오신 것을 환영합니다",
+  "onboarding.welcomeDesc": "메뉴바에서 OpenCodex Hub 계정 잔여량을 한눈에 보고 클릭 한 번으로 활성 계정을 전환하세요.",
+  "onboarding.disclaimer": "비공식 MIT 오픈소스 앱입니다. 프록시·다계정 전환은 각 서비스 약관 위반으로 계정 정지 위험이 있으며, 모든 사용 책임은 사용자 본인에게 있습니다.",
+  "onboarding.getStarted": "시작하기 →",
+  "onboarding.connectTitle": "Hub 서버 연결",
+  "onboarding.connectDesc": "OpenCodex Hub 주소와 Read Key를 입력하세요. 키는 이 기기에만 로컬 저장됩니다.",
+  "onboarding.cfOptional": "Cloudflare Access (선택)",
+  "onboarding.testContinue": "연결 테스트 후 다음 →",
+  "onboarding.skip": "건너뛰기",
+  "onboarding.back": "← 이전",
+  "onboarding.connectedCount": "연결 성공 ({count}개 계정 확인)",
+  "onboarding.hudTitle": "메뉴바 HUD 프로바이더 선택",
+  "onboarding.hudDesc": "메뉴바에 고정할 프로바이더를 고르세요. 나중에 ★ 버튼으로 언제든 바꿀 수 있습니다.",
+  "onboarding.finish": "완료하고 시작"
 }
