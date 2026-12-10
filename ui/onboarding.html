@@ -7,104 +7,84 @@
     <title>OpenCodex Bar — Setup</title>
     <link rel="stylesheet" href="onboarding.css" />
   </head>
-  <body>
-    <div class="ob-shell">
-      <aside class="ob-aside">
-        <div class="ob-aside-top">
-          <span class="ob-eyebrow" data-i18n="onboarding.eyebrow">First-run setup</span>
-          <span class="ob-lang">
-            <select id="ob-language" class="ob-lang-select" data-i18n-aria="settings.language" aria-label="Language">
-              <option value="auto" data-i18n="settings.langAuto">Auto (System)</option>
-              <option value="en">English</option>
-              <option value="ko">한국어</option>
-            </select>
-          </span>
+  <body data-step="1">
+    <header class="ob-top">
+      <ol id="ob-progress" class="ob-progress" aria-label="Step 1 of 3">
+        <li></li>
+        <li></li>
+        <li></li>
+      </ol>
+      <div class="ob-lang" role="group" data-i18n-aria="settings.language" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="false" aria-label="English">EN</button>
+        <button type="button" data-lang="ko" aria-pressed="false" aria-label="한국어">KO</button>
+      </div>
+    </header>
+
+    <section class="ob-step ob-welcome" data-step="1">
+      <div class="ob-body">
+        <svg class="ob-symbol" viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="8" y="11" width="32" height="6" rx="3" fill="#4285F4" />
+          <rect x="8" y="21" width="22" height="6" rx="3" fill="#D97757" />
+          <rect x="8" y="31" width="27" height="6" rx="3" fill="#10A37F" />
+        </svg>
+        <h1 class="ob-title" data-i18n="app.title">OpenCodex Bar</h1>
+        <p class="ob-tagline" data-i18n="onboarding.tagline">Hub quotas and account switching, right in your menu bar.</p>
+        <button id="btn-start" class="ob-primary" type="button" data-i18n="onboarding.getStarted">Get Started →</button>
+      </div>
+      <p class="ob-caption" data-i18n="onboarding.caption">Unofficial open-source client. Use at your own risk.</p>
+    </section>
+
+    <section class="ob-step" data-step="2" hidden>
+      <div class="ob-body">
+        <h1 class="ob-heading" data-i18n="onboarding.connectTitle">Connect to Your Hub</h1>
+
+        <label class="ob-label" for="ob-hub" data-i18n="onboarding.labelHubUrl">Hub URL</label>
+        <div class="ob-field">
+          <input id="ob-hub" type="url" class="ob-input" placeholder="https://opencodex.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <button id="btn-local-preset" class="ob-inline" type="button" data-i18n="onboarding.localBtn" data-i18n-title="settings.localPreset">Local</button>
         </div>
 
-        <h1 class="ob-h1" data-i18n="app.title">OpenCodex Bar</h1>
-        <p class="ob-lede" data-i18n="onboarding.subtitle">Set up your Hub connection before you begin.</p>
+        <label class="ob-label" for="ob-read-key" data-i18n="onboarding.labelReadKey">Read Key</label>
+        <input id="ob-read-key" type="password" class="ob-input" autocomplete="off" spellcheck="false" />
 
-        <ul class="ob-feats">
-          <li class="ob-feat">
-            <h2 class="ob-feat-title" data-i18n="onboarding.featHudTitle">Menu-Bar Game HUD</h2>
-            <p class="ob-feat-desc" data-i18n="onboarding.featHudDesc">Usable account counts and brand-colored quota bars right in your menu bar.</p>
-          </li>
-          <li class="ob-feat">
-            <h2 class="ob-feat-title" data-i18n="onboarding.featSwitchTitle">One-Click Account Switch</h2>
-            <p class="ob-feat-desc" data-i18n="onboarding.featSwitchDesc">Switch active Hub accounts directly from the popover without opening a browser.</p>
-          </li>
-        </ul>
-
-        <div class="ob-notice">
-          <h2 class="ob-notice-title" data-i18n="onboarding.featRiskTitle">Proxy &amp; Policy Notice</h2>
-          <p class="ob-notice-desc" data-i18n="onboarding.featRiskDesc">Unofficial MIT client. Proxies and account switching may violate ToS; use at your own risk.</p>
+        <button id="btn-cf-toggle" class="ob-disclosure" type="button" aria-expanded="false" aria-controls="ob-cf-fields">
+          <svg class="ob-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          <span data-i18n="onboarding.cfOptional">Cloudflare Access (optional)</span>
+        </button>
+        <div id="ob-cf-fields" class="ob-pair" hidden>
+          <input id="ob-cf-id" type="text" class="ob-input" data-i18n-placeholder="onboarding.cfClientId" data-i18n-aria="onboarding.cfClientId" placeholder="Client ID" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <input id="ob-cf-secret" type="password" class="ob-input" data-i18n-placeholder="onboarding.cfClientSecret" data-i18n-aria="onboarding.cfClientSecret" placeholder="Client Secret" autocomplete="off" spellcheck="false" />
         </div>
-      </aside>
 
-      <main class="ob-main">
-        <ol class="ob-steps">
-          <li class="ob-step">
-            <span class="ob-mark" data-state="done" aria-hidden="true"></span>
-            <div class="ob-step-body">
-              <h2 class="ob-step-title" data-i18n="onboarding.rowDefaultsTitle">Recommended defaults applied</h2>
-              <p class="ob-step-desc" data-i18n="onboarding.rowDefaultsDesc">60s auto-refresh and system language detection are ready.</p>
-            </div>
-          </li>
+        <p id="ob-conn" class="ob-status" data-state="pending" role="status" aria-live="polite">
+          <span class="ob-status-dot" aria-hidden="true"></span>
+          <span id="ob-conn-msg" class="ob-status-text"></span>
+        </p>
+      </div>
+      <footer class="ob-foot">
+        <button class="ob-text" type="button" data-go="1" data-i18n="onboarding.back">← Back</button>
+        <span class="ob-foot-end">
+          <button id="btn-skip" class="ob-text" type="button" data-i18n="onboarding.skip">Skip</button>
+          <button id="btn-connect" class="ob-primary" type="button"></button>
+        </span>
+      </footer>
+    </section>
 
-          <li class="ob-step">
-            <span id="hub-check-icon" class="ob-mark" data-state="pending" aria-hidden="true"></span>
-            <div class="ob-step-body">
-              <h2 class="ob-step-title" data-i18n="onboarding.rowHubTitle">Connect to OpenCodex Hub (Required)</h2>
-              <p class="ob-step-desc" data-i18n="onboarding.rowHubDesc">Enter your Hub URL and Read Key, then run a connection test.</p>
+    <section class="ob-step" data-step="3" hidden>
+      <div class="ob-body">
+        <h1 class="ob-heading" data-i18n="onboarding.hudShort">Menu Bar HUD</h1>
+        <div class="ob-menubar" aria-hidden="true">
+          <span id="ob-hud" class="ob-hud"></span>
+          <span id="ob-clock" class="ob-clock"></span>
+        </div>
+        <div id="ob-pin-toggles" class="ob-pins" role="group" data-i18n-aria="settings.pinnedProviders" aria-label="Menu Bar Providers"></div>
+      </div>
+      <footer class="ob-foot">
+        <button class="ob-text" type="button" data-go="2" data-i18n="onboarding.back">← Back</button>
+        <button id="btn-finish" class="ob-primary" type="button" data-i18n="onboarding.finish">Start</button>
+      </footer>
+    </section>
 
-              <div class="ob-form">
-                <label class="ob-label" for="ob-hub" data-i18n="onboarding.labelHubUrl">Hub URL</label>
-                <div class="ob-field-row">
-                  <input id="ob-hub" type="url" class="ob-input" placeholder="https://opencodex.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
-                  <button id="btn-local-preset" class="ob-btn" type="button" data-i18n="onboarding.localBtn" data-i18n-title="settings.localPreset">Local</button>
-                </div>
-
-                <label class="ob-label" for="ob-read-key" data-i18n="onboarding.labelReadKey">Read Key</label>
-                <input id="ob-read-key" type="password" class="ob-input" data-i18n-placeholder="settings.readKeyPlaceholder" placeholder="Hub Read Key (manual override)" autocomplete="off" spellcheck="false" />
-
-                <div class="ob-form-wide">
-                  <button id="btn-cf-toggle" class="ob-disclosure" type="button" aria-expanded="false" aria-controls="ob-cf-fields">
-                    <svg class="ob-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                    <span data-i18n="onboarding.cfOptional">Cloudflare Access (optional)</span>
-                  </button>
-                  <div id="ob-cf-fields" class="ob-field-row" hidden>
-                    <input id="ob-cf-id" type="text" class="ob-input" data-i18n-placeholder="onboarding.cfClientId" data-i18n-aria="onboarding.cfClientId" placeholder="Client ID" autocomplete="off" autocapitalize="off" spellcheck="false" />
-                    <input id="ob-cf-secret" type="password" class="ob-input" data-i18n-placeholder="onboarding.cfClientSecret" data-i18n-aria="onboarding.cfClientSecret" placeholder="Client Secret" autocomplete="off" spellcheck="false" />
-                  </div>
-                </div>
-
-                <div class="ob-form-wide ob-test-row">
-                  <button id="btn-test-hub" class="ob-btn" type="button" data-i18n="onboarding.testBtn">Test Connection</button>
-                  <p id="ob-conn-msg" class="ob-msg" role="status" aria-live="polite"></p>
-                </div>
-              </div>
-            </div>
-          </li>
-
-          <li class="ob-step">
-            <span class="ob-mark" data-state="done" aria-hidden="true"></span>
-            <div class="ob-step-body">
-              <h2 class="ob-step-title" data-i18n="onboarding.rowHudTitle">Menu-bar HUD providers</h2>
-              <p class="ob-step-desc" data-i18n="onboarding.rowHudDesc">Choose which providers appear in your menu bar.</p>
-              <div id="ob-pin-toggles" class="ob-pins"></div>
-            </div>
-          </li>
-        </ol>
-
-        <footer class="ob-footer">
-          <button id="btn-skip" class="ob-link" type="button" data-i18n="onboarding.skip">Skip</button>
-          <button id="btn-finish" class="ob-primary" type="button" disabled>
-            <span id="btn-finish-label" data-i18n="onboarding.requiredDisabled">Complete required step</span>
-            <svg class="ob-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10h12m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
-          </button>
-        </footer>
-      </main>
-    </div>
     <script src="i18n.js"></script>
     <script src="onboarding.js"></script>
   </body>
