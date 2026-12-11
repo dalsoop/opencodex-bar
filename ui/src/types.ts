@@ -25,6 +25,8 @@ export interface AccountQuota {
   monthlyResetAt?: number | null;
   /** Manual rate-limit reset tickets left; only some providers report it. */
   resetCredits?: number | null;
+  /** When the Hub last observed this quota (ms since epoch). */
+  updatedAt?: number | null;
   customWindows?: CustomWindow[] | null;
 }
 

@@ -12,6 +12,8 @@
   "action.switch": "전환",
   "section.providers": "프로바이더",
   "section.accounts": "계정",
+  "quota.checkedAgo": "{ago} 전 조회",
+  "quota.checkedAt": "마지막 조회 {ts}",
   "quota.resetTickets": "리셋 티켓 {n}장 남음",
   "status.active": "사용 중",
 

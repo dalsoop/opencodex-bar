@@ -12,6 +12,8 @@
   "action.switch": "Switch",
   "section.providers": "Providers",
   "section.accounts": "Accounts",
+  "quota.checkedAgo": "Checked {ago} ago",
+  "quota.checkedAt": "Last checked {ts}",
   "quota.resetTickets": "{n} reset tickets left",
   "status.active": "Active",
 

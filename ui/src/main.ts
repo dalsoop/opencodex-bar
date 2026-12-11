@@ -345,7 +345,26 @@ function renderAccountCard(view: AccountView, prov: ProviderDef): HTMLElement {
   card.append(top, main);
   const wins = renderSubWindows(view, prov);
   if (wins) card.appendChild(wins);
+  const age = checkedAgo(view.account.quota?.updatedAt);
+  if (age) card.appendChild(age);
   return card;
+}
+
+/** Quota older than this is labelled with its age: the Hub only refreshes the active account of some providers. */
+const STALE_AFTER_MS = 10 * 60 * 1000;
+
+function checkedAgo(updatedAt: number | null | undefined): HTMLElement | null {
+  if (typeof updatedAt !== "number" || updatedAt <= 0) return null;
+  const at = updatedAt < 100_000_000_000 ? updatedAt * 1000 : updatedAt;
+  const ms = Date.now() - at;
+  if (ms < STALE_AFTER_MS) return null;
+  const mins = Math.floor(ms / 60_000);
+  const d = Math.floor(mins / 1440);
+  const h = Math.floor((mins % 1440) / 60);
+  const ago = d > 0 ? t("time.dh", { d, h }) : h > 0 ? t("time.hm", { h, m: mins % 60 }) : t("time.m", { m: mins });
+  const line = el("div", "card-age", t("quota.checkedAgo", { ago }));
+  line.title = t("quota.checkedAt", { ts: new Date(at).toLocaleString() });
+  return line;
 }
 
 function renderDetail(prov: ProviderDef | undefined): void {

@@ -237,6 +237,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .check { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--t2); }
 .check svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .bar.main { height: 4px; margin-top: 10px; }
+.card-age { margin-top: 8px; font-size: 10px; color: var(--t3); text-align: right; }
 
 /* Sub-windows: one grid per card so labels, bars and numbers share columns. */
 .wins {
