@@ -12,6 +12,7 @@
   "action.switch": "Switch",
   "section.providers": "Providers",
   "section.accounts": "Accounts",
+  "quota.resetTickets": "{n} reset tickets left",
   "status.active": "Active",
 
   "settings.hubServer": "Hub / Proxy Server",

@@ -23,6 +23,8 @@ export interface AccountQuota {
   weeklyResetAt?: number | null;
   monthlyPercent?: number | null;
   monthlyResetAt?: number | null;
+  /** Manual rate-limit reset tickets left; only some providers report it. */
+  resetCredits?: number | null;
   customWindows?: CustomWindow[] | null;
 }
 

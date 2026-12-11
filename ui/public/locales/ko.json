@@ -12,6 +12,7 @@
   "action.switch": "전환",
   "section.providers": "프로바이더",
   "section.accounts": "계정",
+  "quota.resetTickets": "리셋 티켓 {n}장 남음",
   "status.active": "사용 중",
 
   "settings.hubServer": "Hub / Proxy Server",

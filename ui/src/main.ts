@@ -41,6 +41,8 @@ let selectedProviderId: ProviderId | null = null;
 
 const STAR_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.9l1.85 3.86 4.2.57-3.07 2.94.76 4.2L8 11.42l-3.74 2.05.76-4.2L1.95 6.33l4.2-.57z"/></svg>';
+const TICKET_SVG =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.2c0-.7.5-1.2 1.2-1.2h9.6c.7 0 1.2.5 1.2 1.2v1.3a1.5 1.5 0 000 3v1.3c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2V9.5a1.5 1.5 0 000-3z"/><path d="M9.8 4.6v6.8" stroke-dasharray="1.4 1.4"/></svg>';
 const CHECK_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.6"/></svg>';
 
@@ -296,6 +298,14 @@ function renderAccountCard(view: AccountView, prov: ProviderDef): HTMLElement {
   name.title = isCur ? `${view.name} · ${t("status.active")}` : view.name;
   top.append(dot, name);
   if (view.planTxt) top.append(el("span", "badge", view.planTxt));
+  const tickets = view.account.quota?.resetCredits;
+  if (typeof tickets === "number" && tickets >= 0) {
+    const tix = el("span", tickets > 0 ? "badge tix" : "badge tix none");
+    tix.innerHTML = TICKET_SVG;
+    tix.append(String(tickets));
+    tix.title = t("quota.resetTickets", { n: tickets });
+    top.append(tix);
+  }
   top.append(el("span", "card-sp"));
 
   const reset = view.resetAt ? fmtReset(view.resetAt) : "";
