@@ -34,7 +34,7 @@
     <td width="42%" valign="top">
       <h3>📊 Menu Bar HUD &amp; One-Click Switch</h3>
       <p>The menu bar shows how many accounts are usable and how much quota the active one has left.</p>
-      <p>Open the panel to see every account's plan, remaining quota, and reset time, then click any other account to make it the active one.</p>
+      <p>Open the panel to see every account's plan, remaining quota, and reset time, then click any other account to make it the active one. Accounts whose Hub reports reset tickets (Codex) also show how many are left.</p>
     </td>
     <td width="58%">
       <img src="docs/screenshots/popover-main.png" alt="OpenCodex Bar panel listing accounts with remaining quota per provider" />
