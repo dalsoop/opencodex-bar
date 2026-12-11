@@ -195,6 +195,8 @@ npx tauri android build --apk --target aarch64
 npx tauri ios build
 ```
 
+For a signed iOS build for App Store Connect / TestFlight, `scripts/ios-release.sh` takes an App Store Connect API key from the environment (`APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8`, `APPLE_DEVELOPMENT_TEAM`) and lets Xcode sign automatically; add `--upload` to send the build. The bundle id must be registered in your developer account first.
+
 To sign the Android release build, set `OPENCODEX_BAR_KEYSTORE_FILE`, `OPENCODEX_BAR_KEY_ALIAS`, `OPENCODEX_BAR_STORE_PASSWORD` and `OPENCODEX_BAR_KEY_PASSWORD` in the environment, or put `storeFile`, `keyAlias` and `password` in `src-tauri/gen/android/keystore.properties` (git-ignored). With neither, the APK is left unsigned. `scripts/android-release.sh` does the first form from a base64 keystore in `OPENCODEX_BAR_KEYSTORE_JKS_B64` and removes the decoded file when it exits.
 
 On Linux, install the build dependencies first:
