@@ -27,12 +27,12 @@
   <picture><source srcset='docs/screenshots/hero-demo.webp' type='image/webp'><img src='docs/screenshots/popover-main.png' alt='OpenCodex Bar menu bar click to open popover and one-click account switch demo' width='760' /></picture>
 </p>
 
-## ✨ Features
+## Features
 
 <table>
   <tr>
     <td width="42%" valign="top">
-      <h3>📊 Menu Bar HUD &amp; One-Click Switch</h3>
+      <h3>Menu Bar HUD &amp; One-Click Switch</h3>
       <p>The menu bar shows how many accounts are usable and how much quota the active one has left.</p>
       <p>Open the panel to see every account's plan, remaining quota, and reset time, then click any other account to make it the active one. Accounts whose Hub reports reset tickets (Codex) also show how many are left.</p>
     </td>
@@ -42,7 +42,7 @@
   </tr>
   <tr>
     <td width="42%" valign="top">
-      <h3>🤖 AI Agent or Manual Setup in 3 Steps</h3>
+      <h3>AI Agent or Manual Setup in 3 Steps</h3>
       <p>Copy one prompt into Claude Code, Codex, or another AI agent and it connects the app to your Hub for you.</p>
       <p>Prefer to do it yourself? Type in the Hub URL and Read Key and you are done.</p>
     </td>
@@ -52,7 +52,7 @@
   </tr>
   <tr>
     <td width="42%" valign="top">
-      <h3>📌 Pin Only What You Use &amp; Settings</h3>
+      <h3>Pin Only What You Use &amp; Settings</h3>
       <p>Star the providers you want in the menu bar; the rest stay out of the way.</p>
       <p>Refresh interval, language (English or Korean), and Hub connection all live in one small Settings panel.</p>
     </td>
@@ -62,7 +62,7 @@
   </tr>
   <tr>
     <td width="42%" valign="top">
-      <h3>📱 On Your Phone Too</h3>
+      <h3>On Your Phone Too</h3>
       <p>The same accounts, quota bars and one-tap switch, full screen on Android and iPhone.</p>
       <p>The phone talks to your Hub directly, so the Hub must be reachable from it.</p>
     </td>
@@ -75,22 +75,22 @@
 
 Works with Antigravity, Grok, Claude, Codex, Cursor, local LLMs, and any other provider your Hub reports. Exhausted or paused accounts are dimmed so the usable ones stand out.
 
-## 🔌 What You Need
+## What You Need
 
 - A running **OpenCodex Hub**, with its address (for example `http://127.0.0.1:10100`) and its **Read Key**.
 
 OpenCodex Bar is only a viewer and switcher for a Hub you already have. It does not include a Hub and does not sign in to any AI service itself.
 
-## 📥 Install
+## Install
 
 Download the file for your system from the [latest release](https://github.com/dalsoop/opencodex-bar/releases/latest), then open it and install as usual.
 
 | System | File |
 | --- | --- |
-| 🍎 macOS (Apple Silicon) | `OpenCodex-Bar_<version>_aarch64.dmg` |
-| 🪟 Windows | `OpenCodex-Bar_<version>_x64-setup.exe` (or the `.msi`) |
-| 🐧 Linux (Debian / Ubuntu) | `OpenCodex-Bar_<version>_amd64.deb` |
-| 🤖 Android (arm64) | `OpenCodex-Bar_<version>_arm64.apk` |
+| macOS (Apple Silicon) | `OpenCodex-Bar_<version>_aarch64.dmg` |
+| Windows | `OpenCodex-Bar_<version>_x64-setup.exe` (or the `.msi`) |
+| Linux (Debian / Ubuntu) | `OpenCodex-Bar_<version>_amd64.deb` |
+| Android (arm64) | `OpenCodex-Bar_<version>_arm64.apk` |
 
 > **macOS: one extra step.** The app is not signed by Apple, so macOS refuses to open it at first. After dragging it into Applications, run this once in Terminal, then open the app:
 >
@@ -102,26 +102,26 @@ On Windows, SmartScreen may show a warning for the same reason; choose **More in
 
 On Android, allow installing from your browser or file manager when asked. The phone app has no menu bar: it opens straight to the same provider and account view. Enter your Hub address and Read Key under **⚙ Settings**; the Hub must be reachable from the phone, so `127.0.0.1` will not work there. iOS has no download yet and builds from source (see below).
 
-## 🚀 First Run
+## First Run
 
 The first time you open the app, a three-step setup window appears.
 
 1. **Agree and start.** Read the notice, tick the consent checkbox, and click **Get Started**.
 2. **Connect to your Hub.** Pick one of two ways:
-   - 🤖 **AI Agent Setup**: click **Copy Prompt**, paste it into Claude Code, Codex, or another AI agent, and wait. The agent finds your Hub address and Read Key and configures the app; the setup window notices by itself and moves on. Click **Check Now** if you do not want to wait.
+   - **AI Agent Setup**: click **Copy Prompt**, paste it into Claude Code, Codex, or another AI agent, and wait. The agent finds your Hub address and Read Key and configures the app; the setup window notices by itself and moves on. Click **Check Now** if you do not want to wait.
    - ⌨️ **Manual Setup**: enter the **Hub URL** and **Read Key** (the **Local** button fills in the default local address), then click **Connect & Next**. If your Hub is behind Cloudflare Access, open **Cloudflare Access (optional)** and add the Client ID and Secret.
 3. **Choose what the menu bar shows.** Tick the providers you want pinned and click **Start**.
 
 That is all. The icon is now in your menu bar (the system tray on Windows and Linux). Your key is stored only on your computer. To run the setup again, open **⚙ Settings → Setup Wizard**.
 
-## 🖱 Everyday Use
+## Everyday Use
 
 - **Check quota**: glance at the menu bar, or click the icon for the full list.
 - **Switch accounts**: hover an inactive account (an arrow appears) and click it. Your Hub starts using that account.
 - **Pin or hide a provider**: click the star (`★` / `☆`) next to its name.
 - **Refresh now**: click `↻` at the top of the panel.
 
-## ⚠️ Disclaimer / 주의사항
+## Disclaimer / 주의사항
 
 > [!WARNING]
 > **This is an unofficial tool that works through a proxy. You use it entirely at your own risk.**
@@ -138,7 +138,7 @@ That is all. The icon is now in your menu bar (the system tray on Windows and Li
 
 ---
 
-## 🛠 For Developers
+## For Developers
 
 <details>
 <summary><b>Command-line interface</b></summary>
@@ -220,6 +220,6 @@ Translations live in `ui/public/locales/*.json`.
 
 </details>
 
-## 📄 License
+## License
 
 [MIT](LICENSE)
