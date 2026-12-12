@@ -10,11 +10,11 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/dalsoop/opencodex-bar?color=8e8e93" alt="MIT 라이선스" /></a>
 </p>
 
-<h3 align="center">모든 AI 계정의 남은 사용량을 메뉴바에서 확인하고, 클릭 한 번으로 계정을 전환합니다.</h3>
+<h3 align="center">AI 구독 사용량 확인 도구 (오픈코덱스 사용자용)</h3>
 
 <p align="center">
-  <a href="#준비물">OpenCodex Hub</a>로 AI 구독 여러 개를 함께 사용하는 분을 위한 앱입니다.<br />
-  브라우저 탭을 열거나 대시보드를 찾아볼 필요 없이, 메뉴바를 확인하고 한 번만 누르면 됩니다.
+  <a href="#준비물">OpenCodex Hub</a>에 연결된 모든 AI 계정의 남은 사용량을 메뉴바에서 확인하고,<br />
+  클릭 한 번으로 활성 계정을 전환합니다.
 </p>
 
 <p align="center">

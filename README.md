@@ -10,11 +10,11 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/dalsoop/opencodex-bar?color=8e8e93" alt="MIT License" /></a>
 </p>
 
-<h3 align="center">Every AI account's remaining quota in your menu bar. Switch accounts in one click.</h3>
+<h3 align="center">AI subscription usage viewer (for OpenCodex users)</h3>
 
 <p align="center">
-  For people who run several AI subscriptions behind an <a href="#what-you-need">OpenCodex Hub</a>.<br />
-  No browser tab to open, no dashboard to dig through: look up, click once.
+  See how much quota every AI account on your <a href="#what-you-need">OpenCodex Hub</a> has left, in the menu bar,<br />
+  and switch the active account in one click.
 </p>
 
 <p align="center">
