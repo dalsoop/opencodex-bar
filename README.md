@@ -109,7 +109,7 @@ The first time you open the app, a three-step setup window appears.
 1. **Agree and start.** Read the notice, tick the consent checkbox, and click **Get Started**.
 2. **Connect to your Hub.** Pick one of two ways:
    - **AI Agent Setup**: click **Copy Prompt**, paste it into Claude Code, Codex, or another AI agent, and wait. The agent finds your Hub address and Read Key and configures the app; the setup window notices by itself and moves on. Click **Check Now** if you do not want to wait.
-   - ⌨️ **Manual Setup**: enter the **Hub URL** and **Read Key** (the **Local** button fills in the default local address), then click **Connect & Next**. If your Hub is behind Cloudflare Access, open **Cloudflare Access (optional)** and add the Client ID and Secret.
+   - **Manual Setup**: enter the **Hub URL** and **Read Key** (the **Local** button fills in the default local address), then click **Connect & Next**. If your Hub is behind Cloudflare Access, open **Cloudflare Access (optional)** and add the Client ID and Secret.
 3. **Choose what the menu bar shows.** Tick the providers you want pinned and click **Start**.
 
 That is all. The icon is now in your menu bar (the system tray on Windows and Linux). Your key is stored only on your computer. To run the setup again, open **⚙ Settings → Setup Wizard**.
