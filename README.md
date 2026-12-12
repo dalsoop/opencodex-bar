@@ -21,8 +21,6 @@
   <a href="https://github.com/dalsoop/opencodex-bar/releases/latest"><img src="https://img.shields.io/badge/Download-Latest%20Release-007aff?style=for-the-badge" alt="Download the latest release" height="44" /></a>
 </p>
 
-<p align="center"><sub>macOS (Apple Silicon) · Windows · Linux · Android · iOS (build from source)</sub></p>
-
 <p align="center"><b>English</b> · <a href="README.ko.md">한국어</a></p>
 
 <p align="center">
@@ -36,7 +34,7 @@
     <td width="42%" valign="top">
       <h3>Menu Bar HUD &amp; One-Click Switch</h3>
       <p>The menu bar shows how many accounts are usable and how much quota the active one has left.</p>
-      <p>Open the panel to see every account's plan, remaining quota, and reset time, then click any other account to make it the active one. Accounts whose Hub reports reset tickets (Codex) also show how many are left.</p>
+      <p>Open the panel to see every account's plan, remaining quota, and reset time, then click any other account to make it the active one. Accounts whose Hub reports reset tickets (Codex) also show how many are left. Click <code>↻</code> to refresh right away.</p>
     </td>
     <td width="58%">
       <img src="docs/screenshots/popover-main.png" alt="OpenCodex Bar panel listing accounts with remaining quota per provider" />
@@ -55,7 +53,7 @@
   <tr>
     <td width="42%" valign="top">
       <h3>Pin Only What You Use &amp; Settings</h3>
-      <p>Star the providers you want in the menu bar; the rest stay out of the way.</p>
+      <p>Click the star (<code>★</code> / <code>☆</code>) next to a provider to pin it to the menu bar or take it off.</p>
       <p>Refresh interval, language (English or Korean), and Hub connection all live in one small Settings panel.</p>
     </td>
     <td width="58%">
@@ -66,7 +64,6 @@
     <td width="42%" valign="top">
       <h3>On Your Phone Too</h3>
       <p>The same accounts, quota bars and one-tap switch, full screen on Android and iPhone.</p>
-      <p>The phone talks to your Hub directly, so the Hub must be reachable from it.</p>
     </td>
     <td width="58%" align="center">
       <img src="docs/store/iphone-1-accounts.png" alt="OpenCodex Bar on a phone, listing accounts with remaining quota" width="46%" />
@@ -103,7 +100,7 @@ Download the file for your system from the [latest release](https://github.com/d
 
 On Windows, SmartScreen may show a warning for the same reason; choose **More info → Run anyway**.
 
-On Android, allow installing from your browser or file manager when asked. The phone app has no menu bar: it opens straight to the same provider and account view. Enter your Hub address and Read Key under **⚙ Settings**; the Hub must be reachable from the phone, so `127.0.0.1` will not work there. iOS has no download yet and builds from source (see below).
+On Android, allow installing from your browser or file manager when asked. The phone app has no setup window: enter your Hub address and Read Key under **⚙ Settings**. The phone connects to the Hub directly, so `127.0.0.1` will not work there. iOS has no download yet and builds from source (see below).
 
 ## First Run
 
@@ -115,14 +112,7 @@ The first time you open the app, a three-step setup window appears.
    - **Manual Setup**: enter the **Hub URL** and **Read Key** (the **Local** button fills in the default local address), then click **Connect & Next**. If your Hub is behind Cloudflare Access, open **Cloudflare Access (optional)** and add the Client ID and Secret.
 3. **Choose what the menu bar shows.** Tick the providers you want pinned and click **Start**.
 
-That is all. The icon is now in your menu bar (the system tray on Windows and Linux). Your key is stored only on your computer. To run the setup again, open **⚙ Settings → Setup Wizard**.
-
-## Everyday Use
-
-- **Check quota**: glance at the menu bar, or click the icon for the full list.
-- **Switch accounts**: hover an inactive account (an arrow appears) and click it. Your Hub starts using that account.
-- **Pin or hide a provider**: click the star (`★` / `☆`) next to its name.
-- **Refresh now**: click `↻` at the top of the panel.
+The icon is now in your menu bar (the system tray on Windows and Linux). Your key is stored only on your computer. To run the setup again, open **⚙ Settings → Setup Wizard**.
 
 ## Disclaimer
 
