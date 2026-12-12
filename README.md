@@ -10,7 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/dalsoop/opencodex-bar?color=8e8e93" alt="MIT License" /></a>
 </p>
 
-<h3 align="center">AI subscription usage viewer (for OpenCodex users)</h3>
+<h3 align="center">AI subscription usage status bar (for OpenCodex users)</h3>
 
 <p align="center">
   Register all your subscription accounts in <a href="https://github.com/lidge-jun/opencodex">OpenCodex</a>, then check your usage from anywhere.
@@ -26,175 +26,132 @@
   <picture><source srcset='docs/screenshots/hero-demo.webp' type='image/webp'><img src='docs/screenshots/popover-main.png' alt='OpenCodex Bar menu bar click to open popover and one-click account switch demo' width='760' /></picture>
 </p>
 
-## Features
-
 <table>
   <tr>
-    <td width="42%" valign="top">
-      <h3>Menu Bar HUD &amp; One-Click Switch</h3>
-      <p>The menu bar shows how many accounts are usable and how much quota the active one has left.</p>
-      <p>Open the panel to see every account's plan, remaining quota, and reset time, then click any other account to make it the active one. Accounts whose Hub reports reset tickets (Codex) also show how many are left. Click <code>↻</code> to refresh right away.</p>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/popover-settings.png" alt="Settings screen for choosing which services appear in the menu bar" /><br />
+      You choose which services appear in the menu bar.
     </td>
-    <td width="58%">
-      <img src="docs/screenshots/popover-main.png" alt="OpenCodex Bar panel listing accounts with remaining quota per provider" />
-    </td>
-  </tr>
-  <tr>
-    <td width="42%" valign="top">
-      <h3>AI Agent or Manual Setup in 3 Steps</h3>
-      <p>Copy one prompt into Claude Code, Codex, or another AI agent and it connects the app to your Hub for you.</p>
-      <p>Prefer to do it yourself? Type in the Hub URL and Read Key and you are done.</p>
-    </td>
-    <td width="58%">
-      <img src="docs/screenshots/onboarding.png" alt="OpenCodex Bar setup window with AI Agent and Manual setup tabs" />
-    </td>
-  </tr>
-  <tr>
-    <td width="42%" valign="top">
-      <h3>Pin Only What You Use &amp; Settings</h3>
-      <p>Click the star (<code>★</code> / <code>☆</code>) next to a provider to pin it to the menu bar or take it off.</p>
-      <p>Refresh interval, language (English or Korean), and Hub connection all live in one small Settings panel.</p>
-    </td>
-    <td width="58%">
-      <img src="docs/screenshots/popover-settings.png" alt="OpenCodex Bar settings panel with pinned providers" />
-    </td>
-  </tr>
-  <tr>
-    <td width="42%" valign="top">
-      <h3>On Your Phone Too</h3>
-      <p>The same accounts, quota bars and one-tap switch, full screen on Android and iPhone.</p>
-    </td>
-    <td width="58%" align="center">
-      <img src="docs/store/iphone-1-accounts.png" alt="OpenCodex Bar on a phone, listing accounts with remaining quota" width="46%" />
-      <img src="docs/store/iphone-2-switch.png" alt="OpenCodex Bar on a phone, switching the active account" width="46%" />
+    <td width="50%" align="center" valign="top">
+      <img src="docs/store/iphone-1-accounts.png" alt="Phone screen listing accounts with their remaining usage" width="46%" />
+      <img src="docs/store/iphone-2-switch.png" alt="Phone screen switching the account in use" width="46%" /><br />
+      It also runs on Android and iPhone.
     </td>
   </tr>
 </table>
 
-Works with Antigravity, Grok, Claude, Codex, Cursor, local LLMs, and any other provider your Hub reports. Exhausted or paused accounts are dimmed so the usable ones stand out.
+## Before you start
 
-## What You Need
-
-- A running **OpenCodex Hub**, with its address (for example `http://127.0.0.1:10100`) and its **Read Key**.
-- The Hub must answer `GET /v1/hub-accounts` and `POST /v1/hub-accounts/switch`. A stock OpenCodex release does not have them; see [Hub API](#for-developers).
-
-OpenCodex Bar is only a viewer and switcher for a Hub you already have. It does not include a Hub and does not sign in to any AI service itself.
+- You need a running OpenCodex, its address, and its **Read Key**.
+- A stock OpenCodex is not enough. What it needs in addition is under [Hub API](#for-developers).
 
 ## Install
 
-Download the file for your system from the [latest release](https://github.com/dalsoop/opencodex-bar/releases/latest), then open it and install as usual.
+Download from the [latest release](https://github.com/dalsoop/opencodex-bar/releases/latest).
 
-| System | File |
+| Device | File |
 | --- | --- |
 | macOS (Apple Silicon) | `OpenCodex-Bar_<version>_aarch64.dmg` |
 | Windows | `OpenCodex-Bar_<version>_x64-setup.exe` (or the `.msi`) |
 | Linux (Debian / Ubuntu) | `OpenCodex-Bar_<version>_amd64.deb` |
 | Android (arm64) | `OpenCodex-Bar_<version>_arm64.apk` |
 
-> **macOS: one extra step.** The app is not signed by Apple, so macOS refuses to open it at first. After dragging it into Applications, run this once in Terminal, then open the app:
->
-> ```bash
-> xattr -cr "/Applications/OpenCodex Bar.app"
-> ```
+There is no iOS download yet.
 
-On Windows, SmartScreen may show a warning for the same reason; choose **More info → Run anyway**.
+On **macOS**, move the app to Applications, then run this once in Terminal. The app is not signed by Apple and will not open without it.
 
-On Android, allow installing from your browser or file manager when asked. The phone app has no setup window: enter your Hub address and Read Key under **⚙ Settings**. The phone connects to the Hub directly, so `127.0.0.1` will not work there. iOS has no download yet and builds from source (see below).
+```bash
+xattr -cr "/Applications/OpenCodex Bar.app"
+```
 
-## First Run
+On **Windows**, if SmartScreen warns, choose **More info → Run anyway**.
 
-The first time you open the app, a three-step setup window appears.
+## Connect
 
-1. **Agree and start.** Read the notice, tick the consent checkbox, and click **Get Started**.
-2. **Connect to your Hub.** Pick one of two ways:
-   - **AI Agent Setup**: click **Copy Prompt**, paste it into Claude Code, Codex, or another AI agent, and wait. The agent finds your Hub address and Read Key and configures the app; the setup window notices by itself and moves on. Click **Check Now** if you do not want to wait.
-   - **Manual Setup**: enter the **Hub URL** and **Read Key** (the **Local** button fills in the default local address), then click **Connect & Next**. If your Hub is behind Cloudflare Access, open **Cloudflare Access (optional)** and add the Client ID and Secret.
-3. **Choose what the menu bar shows.** Tick the providers you want pinned and click **Start**.
+On first launch a setup window appears. Enter your OpenCodex address and Read Key.
 
-The icon is now in your menu bar (the system tray on Windows and Linux). Your key is stored only on your computer. To run the setup again, open **⚙ Settings → Setup Wizard**.
+Or click **Copy Prompt** and paste it into Claude Code or Codex, and the agent fills them in for you.
+
+<img src="docs/screenshots/onboarding.png" alt="Setup window with AI Agent and Manual setup tabs" width="420" />
+
+On a phone, enter them under **⚙ Settings**. `127.0.0.1` will not work there.
 
 ## Disclaimer
 
 > [!WARNING]
 > **This is an unofficial tool that works through a proxy. You use it entirely at your own risk.**
 >
-> - Routing AI accounts through a proxy or switching between multiple accounts may violate the providers' Terms of Service. **Any account restriction, suspension, ban, charge, or data loss is solely your responsibility.**
-> - The software is provided **"AS IS"** under the [MIT License](LICENSE), with no warranty and no liability on the author's part.
-> - This project is independent. It is not affiliated with or endorsed by OpenCodex, Anthropic, OpenAI, Google, xAI, or Cursor.
-
----
+> - Using AI accounts through a proxy, or switching between several, may violate a provider's terms of service. Any restriction, suspension, charge or data loss is your responsibility.
+> - It is provided as is under the [MIT License](LICENSE), with no warranty and no liability on the author's part.
+> - It is an independent project, not affiliated with OpenCodex, Anthropic, OpenAI, Google, xAI or Cursor.
 
 ## For Developers
 
 <details>
-<summary><b>Command-line interface</b></summary>
+<summary><b>Command line</b></summary>
 
-The app binary is also a CLI. Run with no arguments it opens the app; run with a command it prints JSON and exits. Scripts and AI agents should use it rather than editing `config.json` directly.
+The app binary is also a CLI. With no arguments it opens the app; with a command it prints JSON and exits.
 
 ```bash
 # macOS path shown. Linux: `opencodex-bar`, Windows: `opencodex-bar.exe`
 BIN="/Applications/OpenCodex Bar.app/Contents/MacOS/opencodex-bar"
 
-"$BIN" capabilities --json     # list commands, flags, and exit codes
-"$BIN" setup --hub "https://opencodex.example.com" --read-key "your-hub-read-key" --json
-"$BIN" status --json           # current settings (secrets hidden) and quota summary
-"$BIN" doctor --json           # diagnostics
+"$BIN" setup --hub "https://opencodex.example.com" --read-key "your-read-key" --json
+"$BIN" status --json
+"$BIN" doctor --json
 "$BIN" switch --provider anthropic --suffix a1b2 --json
+"$BIN" capabilities --json
 ```
 
 | Command | What it does |
 | --- | --- |
-| `capabilities` | Describes the CLI: commands, flags, exit codes. |
-| `setup` | Sets the Hub address and credentials, tests the connection, and saves only if the test passes. |
-| `status` | Shows the saved settings and, per provider, total and usable accounts and the active account's remaining quota. |
-| `switch` | Makes the account whose ID ends in `--suffix` (4+ characters) the active one for `--provider`. |
-| `doctor` | Checks the config file, credentials, and Hub connection, with a suggested fix for each problem. |
+| `setup` | Saves the address and credentials, after testing the connection. |
+| `status` | Shows the saved settings (secrets hidden) and a usage summary per provider. |
+| `doctor` | Checks the config file, credentials and connection, with a fix for each problem. |
+| `switch` | Makes the account whose id ends in `--suffix` the one in use for `--provider`. |
+| `capabilities` | Lists commands, flags and exit codes. |
 
-`setup` options: `--hub <URL>`, `--read-key <KEY>`, `--cf-id <ID>`, `--cf-secret <SECRET>`, `--sops-file <PATH>`, `--sops-key-file <PATH>`, `--pinned <p1,p2,...>`, `--lang <auto|en|ko>`, `--interval <seconds, 15 or more>`, `--dry-run` (test without saving), `--no-test` (save without testing).
+Exit codes: `0` success, `1` failure, `64` wrong usage.
 
-Exit codes: `0` success, `1` failure, `64` wrong usage. Secrets are never printed.
+| `setup` option | Meaning |
+| --- | --- |
+| `--hub <URL>` | OpenCodex address |
+| `--read-key <KEY>` | Read Key |
+| `--cf-id <ID>`, `--cf-secret <SECRET>` | Cloudflare Access service token |
+| `--sops-file <PATH>`, `--sops-key-file <PATH>` | Read the credentials from a SOPS-encrypted file instead of saving a Read Key |
+| `--pinned <p1,p2,...>` | Providers shown in the menu bar |
+| `--lang <auto\|en\|ko>` | Interface language |
+| `--interval <seconds>` | Refresh interval, 15 or more |
+| `--dry-run` | Test without saving |
+| `--no-test` | Save without testing |
 
-Settings are saved to `opencodex-bar/config.json` in your user config directory, readable only by you. Instead of storing a Read Key there, you can keep it in a SOPS-encrypted file: save the two paths with `setup --sops-file <PATH> --sops-key-file <PATH>`. The environment variables `OPENCODEX_BAR_SOPS_FILE` and `OPENCODEX_BAR_SOPS_KEY_FILE` still work and win over the saved paths, but an app started from Finder or at login does not see your shell environment.
+Settings are saved to `opencodex-bar/config.json` in your user config directory, readable only by you.
 
 </details>
 
 <details>
 <summary><b>Hub API</b></summary>
 
-OpenCodex Bar uses two endpoints on your Hub (or on a proxy in front of it). Both take the Read Key in the `x-opencodex-hub-accounts-key` header.
+The app calls two endpoints, both with the Read Key in the `x-opencodex-hub-accounts-key` header.
 
-- `GET /v1/hub-accounts` → `{ "schemaVersion": 1, "providers": { ... } }`
-- `POST /v1/hub-accounts/switch` with body `{ "provider": "...", "idSuffix": "...." }`
+- `GET /v1/hub-accounts` returns `{ "schemaVersion": 1, "providers": { ... } }`.
+- `POST /v1/hub-accounts/switch` takes `{ "provider": "...", "idSuffix": "...." }`.
 
 </details>
 
 <details>
-<summary><b>Build from source</b></summary>
+<summary><b>Build for desktop</b></summary>
 
-Requires [Rust](https://rustup.rs) and Node.js (or Bun). The app is built with [Tauri](https://tauri.app).
+Requires [Rust](https://rustup.rs) and Node.js. The app is built with [Tauri](https://tauri.app).
 
 ```bash
 git clone https://github.com/dalsoop/opencodex-bar.git
 cd opencodex-bar
 npm install
 
-# macOS (.app / .dmg)
-npx tauri build --bundles app,dmg
-
-# Windows (.msi / .exe) and Linux (.deb / .AppImage)
-npx tauri build
+npx tauri build --bundles app,dmg   # macOS
+npx tauri build                     # Windows (.msi, .exe) and Linux (.deb, .AppImage)
 ```
-
-Phones (needs the Android SDK + NDK, or Xcode with an Apple development team):
-
-```bash
-npx tauri android build --apk --target aarch64
-npx tauri ios build
-```
-
-For a signed iOS build for App Store Connect / TestFlight, `scripts/ios-release.sh` takes an App Store Connect API key from the environment (`APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8`, `APPLE_DEVELOPMENT_TEAM`) and lets Xcode sign automatically; add `--upload` to send the build. The bundle id must be registered in your developer account first.
-
-To sign the Android release build, set `OPENCODEX_BAR_KEYSTORE_FILE`, `OPENCODEX_BAR_KEY_ALIAS`, `OPENCODEX_BAR_STORE_PASSWORD` and `OPENCODEX_BAR_KEY_PASSWORD` in the environment, or put `storeFile`, `keyAlias` and `password` in `src-tauri/gen/android/keystore.properties` (git-ignored). With neither, the APK is left unsigned. `scripts/android-release.sh` does the first form from a base64 keystore in `OPENCODEX_BAR_KEYSTORE_JKS_B64` and removes the decoded file when it exits.
 
 On Linux, install the build dependencies first:
 
@@ -202,7 +159,38 @@ On Linux, install the build dependencies first:
 sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 ```
 
-Translations live in `ui/public/locales/*.json`.
+</details>
+
+<details>
+<summary><b>Build for Android</b></summary>
+
+Needs the Android SDK and NDK (`ANDROID_HOME`, `NDK_HOME`) and a JDK (`JAVA_HOME`).
+
+```bash
+npx tauri android build --apk --target aarch64
+```
+
+The release APK is unsigned unless you give signing values in one of two ways:
+
+- environment variables `OPENCODEX_BAR_KEYSTORE_FILE`, `OPENCODEX_BAR_KEY_ALIAS`, `OPENCODEX_BAR_STORE_PASSWORD` and `OPENCODEX_BAR_KEY_PASSWORD`
+- `storeFile`, `keyAlias` and `password` in `src-tauri/gen/android/keystore.properties` (git-ignored)
+
+`scripts/android-release.sh` builds from a base64 keystore in `OPENCODEX_BAR_KEYSTORE_JKS_B64` and removes the decoded file when it exits.
+
+</details>
+
+<details>
+<summary><b>Build for iOS</b></summary>
+
+Needs Xcode with the iOS platform installed and an Apple developer team.
+
+```bash
+npx tauri ios build
+```
+
+`scripts/ios-release.sh` makes a signed build for App Store Connect or TestFlight from an App Store Connect API key in the environment: `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8` and `APPLE_DEVELOPMENT_TEAM`. Add `--upload` to send the build.
+
+Register the bundle id and create the app record in your developer account first.
 
 </details>
 
