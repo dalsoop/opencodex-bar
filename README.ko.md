@@ -10,10 +10,10 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/dalsoop/opencodex-bar?color=8e8e93" alt="MIT 라이선스" /></a>
 </p>
 
-<h3 align="center">AI 구독 사용량 확인 상태바 (오픈코덱스 사용자용)</h3>
+<h3 align="center">AI 구독 사용량 확인 상태바 (<a href="https://github.com/lidge-jun/opencodex">오픈코덱스</a> 사용자용)</h3>
 
 <p align="center">
-  <a href="https://github.com/lidge-jun/opencodex">오픈코덱스</a>에 구독 계정을 모두 등록하시고, 어디서든 편하게 사용량을 확인하세요.
+  AI 구독 사용량을 한눈에 모아서 보세요.
 </p>
 
 <p align="center">

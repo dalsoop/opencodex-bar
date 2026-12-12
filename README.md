@@ -10,10 +10,10 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/dalsoop/opencodex-bar?color=8e8e93" alt="MIT License" /></a>
 </p>
 
-<h3 align="center">AI subscription usage status bar (for OpenCodex users)</h3>
+<h3 align="center">AI subscription usage status bar (for <a href="https://github.com/lidge-jun/opencodex">OpenCodex</a> users)</h3>
 
 <p align="center">
-  Register all your subscription accounts in <a href="https://github.com/lidge-jun/opencodex">OpenCodex</a>, then check your usage from anywhere.
+  See all your AI subscription usage at a glance.
 </p>
 
 <p align="center">
