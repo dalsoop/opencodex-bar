@@ -26,19 +26,13 @@
   <picture><source srcset='docs/screenshots/hero-demo.webp' type='image/webp'><img src='docs/screenshots/popover-main.png' alt='메뉴바 아이콘을 눌러 패널을 열고, 클릭 한 번으로 계정을 전환하는 과정을 보여 주는 데모' width='760' /></picture>
 </p>
 
-<table>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/screenshots/popover-settings.png" alt="메뉴바에 표시할 서비스를 고르는 설정 화면" /><br />
-      메뉴바에 표시할 서비스는 직접 고릅니다.
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/store/iphone-1-accounts.png" alt="휴대전화에서 계정별 남은 사용량을 표시하는 화면" width="46%" />
-      <img src="docs/store/iphone-2-switch.png" alt="휴대전화에서 사용할 계정을 바꾸는 화면" width="46%" /><br />
-      Android와 iPhone에서도 사용할 수 있습니다.
-    </td>
-  </tr>
-</table>
+## 휴대전화 화면
+
+<p align="center">
+  <img src="docs/store/iphone-1-accounts.png" alt="휴대전화 화면: 계정별 남은 사용량" width="260" />
+  &nbsp;&nbsp;
+  <img src="docs/store/iphone-2-switch.png" alt="휴대전화 화면: 사용할 계정 바꾸기" width="260" />
+</p>
 
 ## 시작하기 전에
 

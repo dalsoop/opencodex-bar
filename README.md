@@ -26,19 +26,13 @@
   <picture><source srcset='docs/screenshots/hero-demo.webp' type='image/webp'><img src='docs/screenshots/popover-main.png' alt='OpenCodex Bar menu bar click to open popover and one-click account switch demo' width='760' /></picture>
 </p>
 
-<table>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/screenshots/popover-settings.png" alt="Settings screen for choosing which services appear in the menu bar" /><br />
-      You choose which services appear in the menu bar.
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/store/iphone-1-accounts.png" alt="Phone screen listing accounts with their remaining usage" width="46%" />
-      <img src="docs/store/iphone-2-switch.png" alt="Phone screen switching the account in use" width="46%" /><br />
-      It also runs on Android and iPhone.
-    </td>
-  </tr>
-</table>
+## On a phone
+
+<p align="center">
+  <img src="docs/store/iphone-1-accounts.png" alt="Phone screen: remaining usage per account" width="260" />
+  &nbsp;&nbsp;
+  <img src="docs/store/iphone-2-switch.png" alt="Phone screen: switching the account in use" width="260" />
+</p>
 
 ## Before you start
 
