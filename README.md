@@ -13,8 +13,7 @@
 <h3 align="center">AI subscription usage viewer (for OpenCodex users)</h3>
 
 <p align="center">
-  See how much quota every AI account on your <a href="#what-you-need">OpenCodex Hub</a> has left, in the menu bar,<br />
-  and switch the active account in one click.
+  Register all your subscription accounts in <a href="https://github.com/lidge-jun/opencodex">OpenCodex</a>, then check your usage from anywhere.
 </p>
 
 <p align="center">
