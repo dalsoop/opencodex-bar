@@ -405,7 +405,12 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   .pane > main { overflow-y: visible; }
   .idrow { min-height: 34px; }
   .pin-star { width: 34px; height: 34px; }
-  .card-top { min-height: 34px; }
+  /* Two lines per card: the address and plan first, then the numbers and the switch,
+     so a long address is not squeezed out by the larger touch targets. */
+  .card-top { min-height: 34px; flex-wrap: wrap; row-gap: 2px; }
+  .card-top .card-sp { flex: 0 0 100%; height: 0; }
+  .card-top .card-name { flex: 0 1 auto; max-width: calc(100% - 96px); }
+  .card-top .go, .card-top .check { margin-left: auto; }
   .go { display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; font-size: 12px; }
 
   /* 16px keeps iOS from zooming the page when a field takes focus. */

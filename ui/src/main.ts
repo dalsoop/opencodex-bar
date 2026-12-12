@@ -229,6 +229,14 @@ function renderRail(ordered: readonly ProviderDef[], selected: ProviderDef | und
     list.appendChild(item);
     if (focusedId === prov.id) item.focus();
   }
+  // On phones the rail is a horizontal strip: keep the selected provider in view
+  // without moving the page itself (scrollIntoView would also scroll vertically).
+  const on = list.querySelector<HTMLElement>(".ri.on");
+  if (on && list.scrollWidth > list.clientWidth) {
+    const left = on.offsetLeft - list.offsetLeft;
+    if (left < list.scrollLeft) list.scrollLeft = left;
+    else if (left + on.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = left + on.offsetWidth - list.clientWidth;
+  }
 }
 
 function subWindowsOf(view: AccountView): SubWindowEntry[] {

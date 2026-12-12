@@ -6,7 +6,7 @@
 <p align="center">
   <a href="https://github.com/dalsoop/opencodex-bar/releases/latest"><img src="https://img.shields.io/github/v/release/dalsoop/opencodex-bar?label=release&color=007aff" alt="Latest release" /></a>
   <a href="https://github.com/dalsoop/opencodex-bar/releases"><img src="https://img.shields.io/github/downloads/dalsoop/opencodex-bar/total?color=34c759" alt="Total downloads" /></a>
-  <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-8e8e93" alt="Platforms: macOS, Windows, Linux" />
+  <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20iOS-8e8e93" alt="Platforms: macOS, Windows, Linux, Android, iOS" />
   <a href="LICENSE"><img src="https://img.shields.io/github/license/dalsoop/opencodex-bar?color=8e8e93" alt="MIT License" /></a>
 </p>
 
@@ -21,7 +21,7 @@
   <a href="https://github.com/dalsoop/opencodex-bar/releases/latest"><img src="https://img.shields.io/badge/Download-Latest%20Release-007aff?style=for-the-badge" alt="Download the latest release" height="44" /></a>
 </p>
 
-<p align="center"><sub>macOS (Apple Silicon) · Windows · Linux &nbsp;|&nbsp; English · 한국어</sub></p>
+<p align="center"><sub>macOS (Apple Silicon) · Windows · Linux · Android · iOS (TestFlight) &nbsp;|&nbsp; English · 한국어</sub></p>
 
 <p align="center">
   <picture><source srcset='docs/screenshots/hero-demo.webp' type='image/webp'><img src='docs/screenshots/popover-main.png' alt='OpenCodex Bar menu bar click to open popover and one-click account switch demo' width='760' /></picture>
@@ -58,6 +58,17 @@
     </td>
     <td width="58%">
       <img src="docs/screenshots/popover-settings.png" alt="OpenCodex Bar settings panel with pinned providers" />
+    </td>
+  </tr>
+  <tr>
+    <td width="42%" valign="top">
+      <h3>📱 On Your Phone Too</h3>
+      <p>The same accounts, quota bars and one-tap switch, full screen on Android and iPhone.</p>
+      <p>The phone talks to your Hub directly, so the Hub must be reachable from it.</p>
+    </td>
+    <td width="58%" align="center">
+      <img src="docs/store/iphone-1-accounts.png" alt="OpenCodex Bar on a phone, listing accounts with remaining quota" width="46%" />
+      <img src="docs/store/iphone-2-switch.png" alt="OpenCodex Bar on a phone, switching the active account" width="46%" />
     </td>
   </tr>
 </table>
