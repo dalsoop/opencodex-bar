@@ -224,34 +224,85 @@ fn try_sops_creds(cfg: &AppConfig) -> Option<ResolvedCreds> {
     };
     let cur_path = std::env::var("PATH").unwrap_or_default();
     let new_path = format!("/opt/homebrew/bin:/usr/local/bin:{}", cur_path);
-    let out = Command::new(sops_bin)
-        .args(["-d", "--output-type", "json"])
-        .arg(&enc)
-        .env("SOPS_AGE_KEY_FILE", &age)
-        .env("PATH", new_path)
-        .output()
-        .ok()?;
-    if !out.status.success() {
+    read_sops_fields(&host, |args| {
+        let out = Command::new(sops_bin)
+            .args(args)
+            .arg(&enc)
+            .env("SOPS_AGE_KEY_FILE", &age)
+            .env("PATH", &new_path)
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        // SOPS emits an extracted string directly, not a JSON document.
+        String::from_utf8(out.stdout).ok()
+    })
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn read_sops_fields(
+    host: &str,
+    mut extract: impl FnMut([&str; 3]) -> Option<String>,
+) -> Option<ResolvedCreds> {
+    // Other clients share this encrypted file. Never request its root or their keys.
+    let read_key = extract(["decrypt", "--extract", r#"["hub-accounts-read-key"]"#])?;
+    if read_key.trim().is_empty() {
         return None;
     }
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
-    let read_key = v.get("hub-accounts-read-key")?.as_str()?.to_string();
-    let cf_id = v
-        .get("cf-access-client-id")
-        .and_then(|x| x.as_str())
-        .unwrap_or("")
-        .to_string();
-    let cf_secret = v
-        .get("cf-access-client-secret")
-        .and_then(|x| x.as_str())
-        .unwrap_or("")
-        .to_string();
+    let cf_id = extract(["decrypt", "--extract", r#"["cf-access-client-id"]"#]).unwrap_or_default();
+    let cf_secret =
+        extract(["decrypt", "--extract", r#"["cf-access-client-secret"]"#]).unwrap_or_default();
     Some(ResolvedCreds {
         read_key,
         cf_id,
         cf_secret,
         source: format!("sops ({})", host),
     })
+}
+
+#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+mod sops_tests {
+    use super::read_sops_fields;
+
+    #[test]
+    fn only_extracts_bar_fields_never_data_key_or_document_root() {
+        let mut paths = Vec::new();
+        let creds = read_sops_fields("test", |[command, flag, path]| {
+            assert_eq!((command, flag), ("decrypt", "--extract"));
+            assert!(!path.contains("data-key"));
+            paths.push(path.to_owned());
+            Some(format!("fixture-{}", paths.len()))
+        })
+        .unwrap();
+        assert_eq!(
+            paths,
+            [
+                r#"["hub-accounts-read-key"]"#,
+                r#"["cf-access-client-id"]"#,
+                r#"["cf-access-client-secret"]"#
+            ]
+        );
+        assert_eq!(creds.read_key, "fixture-1");
+        assert_eq!(creds.cf_id, "fixture-2");
+        assert_eq!(creds.cf_secret, "fixture-3");
+    }
+
+    #[test]
+    fn missing_read_key_stops_extraction_but_access_fields_are_optional() {
+        let mut calls = 0;
+        assert!(read_sops_fields("test", |_| {
+            calls += 1;
+            None
+        })
+        .is_none());
+        assert_eq!(calls, 1);
+        let creds = read_sops_fields("test", |[_, _, path]| {
+            (path == r#"["hub-accounts-read-key"]"#).then(|| "fixture".to_owned())
+        })
+        .unwrap();
+        assert!(creds.cf_id.is_empty() && creds.cf_secret.is_empty());
+    }
 }
 
 pub fn resolve_creds(cfg: &AppConfig) -> Option<ResolvedCreds> {
