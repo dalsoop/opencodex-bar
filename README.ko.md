@@ -1,6 +1,6 @@
 <h1 align="center">
-  <img src="src-tauri/icons/128x128.png" alt="OpenCodex Bar 앱 아이콘" width="48" /><br />
-  OpenCodex Bar
+  <img src="src-tauri/icons/128x128.png" alt="GUJO OpenCodex Bar 앱 아이콘" width="48" /><br />
+  GUJO OpenCodex Bar
 </h1>
 
 <p align="center">
@@ -51,6 +51,8 @@
 | Android (arm64) | `OpenCodex-Bar_<버전>_arm64.apk` |
 
 iOS용 설치 파일은 아직 없습니다.
+
+macOS에서 앱 이름은 **GUJO OpenCodex Bar**로 표시됩니다. 기존 설치 경로와 로그인 항목을 유지하기 위해 파일 이름은 `OpenCodex Bar.app`으로 둡니다.
 
 **GitHub에서 내려받은 macOS용 앱**은 응용 프로그램 폴더로 옮긴 뒤, 터미널에서 아래 명령을 한 번 실행하세요. Apple 서명이 없는 앱이라서, 이 명령을 실행하지 않으면 열리지 않습니다.
 

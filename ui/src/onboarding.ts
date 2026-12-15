@@ -66,9 +66,9 @@ function renderLang(): void {
 function buildAgentPrompt(): string {
   const bin = exePathStr || "/Applications/OpenCodex Bar.app/Contents/MacOS/opencodex-bar";
   if (getLocale() === "ko") {
-    return `OpenCodex Bar 공식 CLI로 내 OpenCodex Hub에 연결해줘 (config.json 직접 수정 금지).\n1) "${bin}" capabilities --json\n2) 내 Hub 주소와 Read Key(필요시 --cf-id/--cf-secret)를 찾아 실행:\n   "${bin}" setup --hub "<URL>" --read-key "<KEY>" --json\n3) "${bin}" doctor --json 으로 연결 확인`;
+    return `GUJO OpenCodex Bar 공식 CLI로 내 OpenCodex Hub에 연결해줘 (config.json 직접 수정 금지).\n1) "${bin}" capabilities --json\n2) 내 Hub 주소와 Read Key(필요시 --cf-id/--cf-secret)를 찾아 실행:\n   "${bin}" setup --hub "<URL>" --read-key "<KEY>" --json\n3) "${bin}" doctor --json 으로 연결 확인`;
   }
-  return `Connect OpenCodex Bar to my OpenCodex Hub using its official CLI (do not edit config.json directly).\n1) "${bin}" capabilities --json\n2) Find my Hub URL and Read Key (plus --cf-id/--cf-secret if used) and run:\n   "${bin}" setup --hub "<URL>" --read-key "<KEY>" --json\n3) Verify with "${bin}" doctor --json`;
+  return `Connect GUJO OpenCodex Bar to my OpenCodex Hub using its official CLI (do not edit config.json directly).\n1) "${bin}" capabilities --json\n2) Find my Hub URL and Read Key (plus --cf-id/--cf-secret if used) and run:\n   "${bin}" setup --hub "<URL>" --read-key "<KEY>" --json\n3) Verify with "${bin}" doctor --json`;
 }
 
 function renderAgentPane(): void {

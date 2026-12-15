@@ -101,7 +101,7 @@ typedef void (^Response)(NSInteger, NSDictionary *);
 
 - (BOOL)ask:(NSString *)message action:(NSString *)action {
     NSAlert *alert = [NSAlert new];
-    alert.messageText = L(@"OpenCodex Bar Updates", @"OpenCodex Bar 업데이트");
+    alert.messageText = L(@"GUJO OpenCodex Bar Updates", @"GUJO OpenCodex Bar 업데이트");
     alert.informativeText = message;
     [alert addButtonWithTitle:action ?: L(@"OK", @"확인")];
     if (action) [alert addButtonWithTitle:L(@"Cancel", @"취소")];
@@ -137,8 +137,8 @@ typedef void (^Response)(NSInteger, NSDictionary *);
                 completion();
             } else {
                 self.keychainUnavailable = YES;
-                [self showMessage:L(@"The saved sign-in changed or Keychain could not remove it. Restart OpenCodex Bar before retrying.",
-                                    @"저장된 로그인이 변경되었거나 키체인에서 지우지 못했습니다. OpenCodex Bar를 재시작하세요.")];
+                [self showMessage:L(@"The saved sign-in changed or Keychain could not remove it. Restart GUJO OpenCodex Bar before retrying.",
+                                    @"저장된 로그인이 변경되었거나 키체인에서 지우지 못했습니다. GUJO OpenCodex Bar를 재시작하세요.")];
             }
         });
     });
@@ -228,7 +228,7 @@ typedef void (^Response)(NSInteger, NSDictionary *);
 
 - (void)signIn:(void (^)(void))completion {
     if (self.keychainUnavailable) {
-        [self showMessage:L(@"Unlock your login Keychain and restart OpenCodex Bar.", @"로그인 키체인을 잠금 해제하고 OpenCodex Bar를 재시작하세요.")];
+        [self showMessage:L(@"Unlock your login Keychain and restart GUJO OpenCodex Bar.", @"로그인 키체인을 잠금 해제하고 GUJO OpenCodex Bar를 재시작하세요.")];
         return;
     }
     if (self.corruptItem) {
@@ -243,7 +243,7 @@ typedef void (^Response)(NSInteger, NSDictionary *);
     if (![self ask:L(@"Gujo requires an account-wide device sign-in, not just access to this product. This app saves its own device key in Keychain for automatic update checks and downloads. You can sign out in Gujo Update Account.",
                      @"Gujo 업데이트에는 이 상품에만 한정되지 않는 계정 전체 기기 로그인이 필요합니다. 자동 업데이트 확인과 다운로드를 위해 이 앱 전용 기기 키를 키체인에 저장합니다. Gujo 업데이트 계정에서 로그아웃할 수 있습니다.")
              action:L(@"Sign In to Gujo", @"Gujo 로그인")]) { self.busy = NO; return; }
-    [self post:@"authorize" json:@{@"client_name": @"OpenCodex Bar Updates"} bearer:nil completion:^(NSInteger status, NSDictionary *reply) {
+    [self post:@"authorize" json:@{@"client_name": @"GUJO OpenCodex Bar Updates"} bearer:nil completion:^(NSInteger status, NSDictionary *reply) {
         NSURL *url = approvalURL(reply);
         NSNumber *ttl = reply[@"expires_in"], *interval = reply[@"interval"];
         if (status < 200 || status >= 300 || !url || !validToken(reply[@"device_code"]) ||

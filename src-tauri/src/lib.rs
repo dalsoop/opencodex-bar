@@ -80,8 +80,8 @@ fn resolve_lang(pref: &str) -> &'static str {
 #[cfg(desktop)]
 fn build_tray_menu(app: &AppHandle, lang: &str) -> tauri::Result<Menu<tauri::Wry>> {
     let (open_lbl, refresh_lbl, quit_lbl) = match lang {
-        "ko" => ("OpenCodex Bar 열기", "지금 새로고침", "종료"),
-        _ => ("Open OpenCodex Bar", "Refresh now", "Quit"),
+        "ko" => ("GUJO OpenCodex Bar 열기", "지금 새로고침", "종료"),
+        _ => ("Open GUJO OpenCodex Bar", "Refresh now", "Quit"),
     };
     let open_item = MenuItem::with_id(app, "open", open_lbl, true, None::<&str>)?;
     let refresh_item = MenuItem::with_id(app, "refresh", refresh_lbl, true, None::<&str>)?;
@@ -214,9 +214,9 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let _ = tray.set_icon(Some(img));
         let tooltip = if tip_parts.is_empty() {
-            "OpenCodex Bar".to_string()
+            "GUJO OpenCodex Bar".to_string()
         } else {
-            format!("OpenCodex Bar — {}", tip_parts.join(" · "))
+            format!("GUJO OpenCodex Bar — {}", tip_parts.join(" · "))
         };
         let _ = tray.set_tooltip(Some(tooltip));
     }
@@ -724,5 +724,5 @@ pub fn run() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running OpenCodex Bar");
+        .expect("error while running GUJO OpenCodex Bar");
 }

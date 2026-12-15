@@ -1,6 +1,6 @@
 <h1 align="center">
-  <img src="src-tauri/icons/128x128.png" alt="OpenCodex Bar app icon" width="48" /><br />
-  OpenCodex Bar
+  <img src="src-tauri/icons/128x128.png" alt="GUJO OpenCodex Bar app icon" width="48" /><br />
+  GUJO OpenCodex Bar
 </h1>
 
 <p align="center">
@@ -23,7 +23,7 @@
 <p align="center"><b>English</b> · <a href="README.ko.md">한국어</a></p>
 
 <p align="center">
-  <picture><source srcset='docs/screenshots/hero-demo.webp' type='image/webp'><img src='docs/screenshots/popover-main.png' alt='OpenCodex Bar menu bar click to open popover and one-click account switch demo' width='760' /></picture>
+  <picture><source srcset='docs/screenshots/hero-demo.webp' type='image/webp'><img src='docs/screenshots/popover-main.png' alt='GUJO OpenCodex Bar menu bar click to open popover and one-click account switch demo' width='760' /></picture>
 </p>
 
 ## On a phone
@@ -52,13 +52,15 @@ Download from the [latest release](https://github.com/dalsoop/opencodex-bar/rele
 
 There is no iOS download yet.
 
+On macOS, the app displays as **GUJO OpenCodex Bar**. Its filename stays `OpenCodex Bar.app` so existing installs and login items keep working.
+
 For the **GitHub macOS download**, move the app to Applications, then run this once in Terminal. The app is not signed by Apple and will not open without it.
 
 ```bash
 xattr -cr "/Applications/OpenCodex Bar.app"
 ```
 
-**Gujo for macOS:** Right-click the menu bar icon and choose **Check for Updates…**. Approve the matching code in your browser to enable automatic checks. Gujo grants an account-wide device key, not a product-only key. OpenCodex Bar stores it in Keychain, separately from your OpenCodex Read Key. To revoke it, choose **Gujo Update Account… → Sign Out**. The GitHub download has no Gujo updater.
+**Gujo for macOS:** Right-click the menu bar icon and choose **Check for Updates…**. Approve the matching code in your browser to enable automatic checks. Gujo grants an account-wide device key, not a product-only key. GUJO OpenCodex Bar stores it in Keychain, separately from your OpenCodex Read Key. To revoke it, choose **Gujo Update Account… → Sign Out**. The GitHub download has no Gujo updater.
 
 On **Windows**, if SmartScreen warns, choose **More info → Run anyway**.
 

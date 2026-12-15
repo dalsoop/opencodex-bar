@@ -1,5 +1,5 @@
 {
-  "app.title": "OpenCodex Bar",
+  "app.title": "GUJO OpenCodex Bar",
   "action.refresh": "지금 새로고침",
   "action.settings": "설정",
   "action.saveAndTest": "저장 및 연결 테스트",
@@ -63,7 +63,7 @@
 
   "action.runWizard": "초기 설정 마법사",
   "onboarding.stepLabel": "{step} / 3 단계",
-  "onboarding.welcomeTitle": "OpenCodex Bar에 오신 것을 환영합니다",
+  "onboarding.welcomeTitle": "GUJO OpenCodex Bar에 오신 것을 환영합니다",
   "onboarding.welcomeDesc": "메뉴바에서 OpenCodex Hub 계정 잔여량을 한눈에 보고 클릭 한 번으로 활성 계정을 전환하세요.",
   "onboarding.disclaimer": "비공식 MIT 오픈소스 앱입니다. 프록시·다계정 전환은 각 서비스 약관 위반으로 계정 정지 위험이 있으며, 모든 사용 책임은 사용자 본인에게 있습니다.",
   "onboarding.getStarted": "시작하기 →",

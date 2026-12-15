@@ -1,5 +1,5 @@
 {
-  "app.title": "OpenCodex Bar",
+  "app.title": "GUJO OpenCodex Bar",
   "action.refresh": "Refresh now",
   "action.settings": "Settings",
   "action.saveAndTest": "Save & Test Connection",
@@ -63,7 +63,7 @@
 
   "action.runWizard": "Setup Wizard",
   "onboarding.stepLabel": "Step {step} of 3",
-  "onboarding.welcomeTitle": "Welcome to OpenCodex Bar",
+  "onboarding.welcomeTitle": "Welcome to GUJO OpenCodex Bar",
   "onboarding.welcomeDesc": "Monitor your OpenCodex Hub account quotas and switch active accounts right from your menu bar.",
   "onboarding.disclaimer": "Unofficial MIT open-source client. Using proxies or multi-account switchers carries policy/security risks and may result in account suspension. Use at your own risk.",
   "onboarding.getStarted": "Get Started →",
@@ -90,7 +90,7 @@
   "onboarding.hudShort": "Menu Bar HUD",
   "onboarding.modeAgent": "AI Agent Setup",
   "onboarding.modeManual": "Manual Setup",
-  "onboarding.agentDesc": "Copy this prompt into Claude Code, Codex, or your AI agent. OpenCodex Bar watches config.json and connects automatically.",
+  "onboarding.agentDesc": "Copy this prompt into Claude Code, Codex, or your AI agent. GUJO OpenCodex Bar watches config.json and connects automatically.",
   "onboarding.copyPrompt": "Copy Prompt",
   "onboarding.copied": "Copied!",
   "onboarding.agentWaiting": "Waiting for agent to update config.json…",

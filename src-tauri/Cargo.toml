@@ -1,7 +1,7 @@
 [package]
 name = "opencodex-bar"
-version = "0.2.6"
-description = "OpenCodex Bar — cross-platform menu-bar quota HUD and one-click Hub account switcher"
+version = "0.2.7"
+description = "GUJO OpenCodex Bar — cross-platform menu-bar quota HUD and one-click Hub account switcher"
 authors = ["dalsoop"]
 license = "MIT"
 edition = "2021"

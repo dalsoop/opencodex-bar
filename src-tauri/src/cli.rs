@@ -10,7 +10,7 @@ const EXIT_USAGE: i32 = 64;
 
 fn print_help() {
     println!(
-        "OpenCodex Bar CLI v{}
+        "GUJO OpenCodex Bar CLI v{}
 
 USAGE:
   opencodex-bar <COMMAND> [OPTIONS]
