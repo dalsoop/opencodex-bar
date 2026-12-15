@@ -1,5 +1,7 @@
 #[cfg(desktop)]
 mod cli;
+#[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
+mod gujo;
 mod hub;
 #[cfg(desktop)]
 mod tray_icon;
@@ -84,6 +86,13 @@ fn build_tray_menu(app: &AppHandle, lang: &str) -> tauri::Result<Menu<tauri::Wry
     let open_item = MenuItem::with_id(app, "open", open_lbl, true, None::<&str>)?;
     let refresh_item = MenuItem::with_id(app, "refresh", refresh_lbl, true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", quit_lbl, true, None::<&str>)?;
+    #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
+    if let Some([check, account]) = gujo::menu_items(app, lang)? {
+        return Menu::with_items(
+            app,
+            &[&open_item, &refresh_item, &check, &account, &quit_item],
+        );
+    }
     Menu::with_items(app, &[&open_item, &refresh_item, &quit_item])
 }
 
@@ -619,6 +628,8 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
+                #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
+                gujo::setup(resolve_lang(&cfg.language));
                 let menu = build_tray_menu(app.handle(), resolve_lang(&cfg.language))?;
 
                 let init_slots: Vec<BarSlot> = cfg
@@ -647,6 +658,8 @@ pub fn run() {
                                 refresh_inner(&app_h, &st).await;
                             });
                         }
+                        #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
+                        id @ ("gujo-check" | "gujo-account") => gujo::handle(app, id),
                         "quit" => app.exit(0),
                         _ => {}
                     })
