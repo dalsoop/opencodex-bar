@@ -60,6 +60,10 @@ export function closeOnboarding(): Promise<void> {
   return window.__TAURI__.core.invoke<void>("close_onboarding");
 }
 
+export function openDashboard(url: string): Promise<void> {
+  return window.__TAURI__.core.invoke<void>("open_dashboard", { url });
+}
+
 export function reloadConfigAndRefresh(): Promise<ReloadResponse> {
   return window.__TAURI__.core.invoke<ReloadResponse>("reload_config_and_refresh");
 }
