@@ -372,6 +372,40 @@ async fn close_onboarding(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+// Single full-screen webview on mobile: the dashboard opens in the system browser.
+#[cfg(mobile)]
+#[tauri::command]
+async fn open_dashboard(app: AppHandle, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Shows the Hub dashboard at `url` in the app's own window. The window keeps the app's
+/// persistent web storage, so a dashboard sign-in lasts across openings and restarts.
+#[cfg(desktop)]
+#[tauri::command]
+async fn open_dashboard(app: AppHandle, url: String) -> Result<(), String> {
+    let url: tauri::Url = url.parse().map_err(|e| format!("{e}"))?;
+    if let Some(pop) = app.get_webview_window("popover") {
+        let _ = pop.hide();
+    }
+    if let Some(win) = app.get_webview_window("dashboard") {
+        win.navigate(url).map_err(|e| e.to_string())?;
+        // `set_focus` does nothing to a minimized window; hiding and showing it again restores it.
+        let _ = win.hide();
+        let _ = win.show();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(&app, "dashboard", tauri::WebviewUrl::External(url))
+        .title("OpenCodex Hub")
+        .inner_size(1100.0, 760.0)
+        .center()
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 // Single full-screen webview on mobile: nothing to open, close or resize.
 #[cfg(mobile)]
 #[tauri::command]
@@ -575,6 +609,7 @@ pub fn run() {
             resize_popover,
             open_onboarding,
             close_onboarding,
+            open_dashboard,
         ]);
 
     #[cfg(desktop)]

@@ -15,6 +15,7 @@ import {
 import {
   getState,
   onSnapshotUpdated,
+  openDashboard,
   openExternalUrl,
   openOnboarding,
   refreshNow,
@@ -297,7 +298,8 @@ function ticketCount(account: HubAccount): number | null {
 
 /**
  * Reset tickets left, or "unknown" when the Hub did not say. Tickets are used in the Hub
- * dashboard, which confirms the account first, so the badge opens that provider's accounts there.
+ * dashboard, which confirms the account first, so the badge opens that provider's accounts
+ * there, in the app's own dashboard window.
  */
 function ticketBadge(account: HubAccount, provider: ProviderId): HTMLButtonElement {
   const n = ticketCount(account);
@@ -312,7 +314,7 @@ function ticketBadge(account: HubAccount, provider: ProviderId): HTMLButtonEleme
     // The card behind it switches accounts on click.
     ev.stopPropagation();
     const route = `providers?${new URLSearchParams({ provider, tab: "accounts" })}`;
-    openExternalUrl(`${hubBaseUrl()}/#${route}`).catch(() => {});
+    openDashboard(`${hubBaseUrl()}/#${route}`).catch(() => {});
   };
   return tix;
 }
