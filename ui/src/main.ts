@@ -290,7 +290,34 @@ async function doSwitch(prov: ProviderId, idSuffix: string): Promise<void> {
   }
 }
 
-function renderAccountCard(view: AccountView, prov: ProviderDef): HTMLElement {
+function ticketCount(account: HubAccount): number | null {
+  const n = account.quota?.resetCredits;
+  return typeof n === "number" && n >= 0 ? n : null;
+}
+
+/**
+ * Reset tickets left, or "unknown" when the Hub did not say. Tickets are used in the Hub
+ * dashboard, which confirms the account first, so the badge opens that provider's accounts there.
+ */
+function ticketBadge(account: HubAccount, provider: ProviderId): HTMLButtonElement {
+  const n = ticketCount(account);
+  const tix = el("button", n ? "badge tix" : "badge tix none");
+  tix.type = "button";
+  tix.innerHTML = TICKET_SVG;
+  tix.append(n === null ? t("status.unknown") : String(n));
+  const count = n === null ? t("quota.resetTicketsUnknown") : t("quota.resetTickets", { n });
+  tix.title = `${count} · ${t("action.useTicketsInDashboard")}`;
+  tix.setAttribute("aria-label", tix.title);
+  tix.onclick = (ev) => {
+    // The card behind it switches accounts on click.
+    ev.stopPropagation();
+    const route = `providers?${new URLSearchParams({ provider, tab: "accounts" })}`;
+    openExternalUrl(`${hubBaseUrl()}/#${route}`).catch(() => {});
+  };
+  return tix;
+}
+
+function renderAccountCard(view: AccountView, prov: ProviderDef, ticketsShown: boolean): HTMLElement {
   const isCur = Boolean(view.account.active);
   const card = el(
     "div",
@@ -306,14 +333,7 @@ function renderAccountCard(view: AccountView, prov: ProviderDef): HTMLElement {
   name.title = isCur ? `${view.name} · ${t("status.active")}` : view.name;
   top.append(dot, name);
   if (view.planTxt) top.append(el("span", "badge", view.planTxt));
-  const tickets = view.account.quota?.resetCredits;
-  if (typeof tickets === "number" && tickets >= 0) {
-    const tix = el("span", tickets > 0 ? "badge tix" : "badge tix none");
-    tix.innerHTML = TICKET_SVG;
-    tix.append(String(tickets));
-    tix.title = t("quota.resetTickets", { n: tickets });
-    top.append(tix);
-  }
+  if (ticketsShown) top.append(ticketBadge(view.account, prov.id));
   top.append(el("span", "card-sp"));
 
   const reset = view.resetAt ? fmtReset(view.resetAt) : "";
@@ -417,8 +437,10 @@ function renderDetail(prov: ProviderDef | undefined): void {
     return;
   }
 
+  // A provider whose Hub reports reset tickets for any account shows the count on every account.
+  const ticketsShown = accs.some((a) => ticketCount(a) !== null);
   const list = el("div", "cards");
-  for (const view of views) list.appendChild(renderAccountCard(view, prov));
+  for (const view of views) list.appendChild(renderAccountCard(view, prov, ticketsShown));
   root.appendChild(list);
 }
 

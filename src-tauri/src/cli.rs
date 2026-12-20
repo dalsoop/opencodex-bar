@@ -138,7 +138,7 @@ pub fn maybe_run_cli() -> Option<i32> {
             };
             let cfg = load_config();
             let creds = resolve_creds(&cfg);
-            let snap = rt.block_on(fetch_hub_snapshot(&cfg, creds.as_ref()));
+            let snap = rt.block_on(fetch_hub_snapshot(&cfg, creds.as_ref(), false));
             let mut summary = serde_json::Map::new();
             for (prov, accs) in &snap.providers {
                 let usable = accs.iter().filter(|a| is_usable(a)).count();
@@ -264,7 +264,7 @@ pub fn maybe_run_cli() -> Option<i32> {
                     }
                 };
                 let creds = resolve_creds(&cfg);
-                let snap = rt.block_on(fetch_hub_snapshot(&cfg, creds.as_ref()));
+                let snap = rt.block_on(fetch_hub_snapshot(&cfg, creds.as_ref(), false));
                 auth_source = snap.auth_source;
                 accounts_found = snap.providers.values().map(|v| v.len()).sum();
                 if let Some(err) = snap.error {
@@ -372,7 +372,7 @@ pub fn maybe_run_cli() -> Option<i32> {
             let mut has_fail = !has_creds;
             if has_creds {
                 if let Ok(rt) = tokio::runtime::Runtime::new() {
-                    let snap = rt.block_on(fetch_hub_snapshot(&cfg, creds.as_ref()));
+                    let snap = rt.block_on(fetch_hub_snapshot(&cfg, creds.as_ref(), false));
                     if let Some(err) = &snap.error {
                         has_fail = true;
                         findings.push(json!({

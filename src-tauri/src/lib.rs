@@ -222,7 +222,8 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
     }
 }
 
-async fn refresh_inner(app: &AppHandle, state: &AppState) -> HubSnapshot {
+/// `force` is a person's refresh (button or tray menu): the Hub reads the providers again first.
+async fn refresh_inner(app: &AppHandle, state: &AppState, force: bool) -> HubSnapshot {
     let (cfg, creds) = {
         let mut guard = state.lock().await;
         if guard.creds.is_none() {
@@ -230,7 +231,7 @@ async fn refresh_inner(app: &AppHandle, state: &AppState) -> HubSnapshot {
         }
         (guard.config.clone(), guard.creds.clone())
     };
-    let snap = fetch_hub_snapshot(&cfg, creds.as_ref()).await;
+    let snap = fetch_hub_snapshot(&cfg, creds.as_ref(), force).await;
     {
         let mut guard = state.lock().await;
         guard.snapshot = Some(snap.clone());
@@ -259,7 +260,7 @@ async fn reload_config_and_refresh(
         }
     }
     let snap = if creds.is_some() {
-        Some(refresh_inner(&app, &state).await)
+        Some(refresh_inner(&app, &state, false).await)
     } else {
         None
     };
@@ -290,7 +291,7 @@ async fn get_state(state: State<'_, AppState>) -> Result<serde_json::Value, Stri
 
 #[tauri::command]
 async fn refresh_now(app: AppHandle, state: State<'_, AppState>) -> Result<HubSnapshot, String> {
-    Ok(refresh_inner(&app, &state).await)
+    Ok(refresh_inner(&app, &state, true).await)
 }
 
 #[tauri::command]
@@ -309,7 +310,7 @@ async fn switch_account(
     };
     let creds = creds.ok_or_else(|| "err:no_auth_key".to_string())?;
     switch_hub_account(&cfg, &creds, &provider, &id_suffix).await?;
-    Ok(refresh_inner(&app, &state).await)
+    Ok(refresh_inner(&app, &state, false).await)
 }
 
 #[tauri::command]
@@ -330,7 +331,7 @@ async fn update_config(
             let _ = tray.set_menu(Some(menu));
         }
     }
-    Ok(refresh_inner(&app, &state).await)
+    Ok(refresh_inner(&app, &state, false).await)
 }
 
 // Single full-screen webview on mobile: nothing to open, close or resize.
@@ -655,7 +656,7 @@ pub fn run() {
                             let app_h = app.clone();
                             let st = state_menu.clone();
                             tauri::async_runtime::spawn(async move {
-                                refresh_inner(&app_h, &st).await;
+                                refresh_inner(&app_h, &st, true).await;
                             });
                         }
                         #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
@@ -710,14 +711,14 @@ pub fn run() {
             let app_bg = app.handle().clone();
             let st_bg = shared_setup.clone();
             tauri::async_runtime::spawn(async move {
-                refresh_inner(&app_bg, &st_bg).await;
+                refresh_inner(&app_bg, &st_bg, false).await;
                 loop {
                     let secs = {
                         let guard = st_bg.lock().await;
                         guard.config.refresh_interval_sec.max(15)
                     };
                     tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
-                    refresh_inner(&app_bg, &st_bg).await;
+                    refresh_inner(&app_bg, &st_bg, false).await;
                 }
             });
 
