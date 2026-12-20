@@ -337,7 +337,22 @@ struct RawHubResponse {
     providers: HashMap<String, Vec<HubAccount>>,
 }
 
-pub async fn fetch_hub_snapshot(cfg: &AppConfig, cached_creds: Option<&ResolvedCreds>) -> HubSnapshot {
+/// Address of the accounts read. `force` asks the Hub to read the providers again instead of
+/// answering from what it holds; only a person's refresh sends it, never the poll.
+fn hub_accounts_url(hub_base: &str, force: bool) -> String {
+    let base = format!("{}/v1/hub-accounts", hub_base.trim_end_matches('/'));
+    if force {
+        format!("{}?refresh=1", base)
+    } else {
+        base
+    }
+}
+
+pub async fn fetch_hub_snapshot(
+    cfg: &AppConfig,
+    cached_creds: Option<&ResolvedCreds>,
+    force: bool,
+) -> HubSnapshot {
     let now_iso = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let owned;
     let creds = match cached_creds {
@@ -358,7 +373,7 @@ pub async fn fetch_hub_snapshot(cfg: &AppConfig, cached_creds: Option<&ResolvedC
         },
     };
 
-    let url = format!("{}/v1/hub-accounts", cfg.hub_base.trim_end_matches('/'));
+    let url = hub_accounts_url(&cfg.hub_base, force);
     let client = match reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
         .user_agent("opencodex-bar/0.1")
@@ -484,4 +499,18 @@ pub fn is_usable(a: &HubAccount) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::hub_accounts_url;
+
+    #[test]
+    fn only_a_forced_read_asks_the_hub_to_refresh() {
+        assert_eq!(hub_accounts_url("https://hub.example/", false), "https://hub.example/v1/hub-accounts");
+        assert_eq!(
+            hub_accounts_url("https://hub.example", true),
+            "https://hub.example/v1/hub-accounts?refresh=1"
+        );
+    }
 }

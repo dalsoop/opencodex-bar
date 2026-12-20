@@ -1,4 +1,5 @@
 {
+  "action.useTicketsInDashboard": "Use them in the Hub dashboard",
   "app.title": "GUJO OpenCodex Bar",
   "action.refresh": "Refresh now",
   "action.settings": "Settings",
@@ -15,6 +16,7 @@
   "quota.checkedAgo": "Checked {ago} ago",
   "quota.checkedAt": "Last checked {ts}",
   "quota.resetTickets": "{n} reset tickets left",
+  "quota.resetTicketsUnknown": "Reset tickets left: unknown",
   "status.active": "Active",
 
   "settings.hubServer": "Hub / Proxy Server",
