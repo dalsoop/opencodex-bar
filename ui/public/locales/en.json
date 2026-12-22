@@ -1,5 +1,5 @@
 {
-  "action.useTicketsInDashboard": "Use them in the Hub dashboard",
+  "action.useCouponsInDashboard": "Use them in the Hub dashboard",
   "app.title": "GUJO OpenCodex Bar",
   "action.refresh": "Refresh now",
   "action.settings": "Settings",
@@ -15,8 +15,10 @@
   "section.accounts": "Accounts",
   "quota.checkedAgo": "Checked {ago} ago",
   "quota.checkedAt": "Last checked {ts}",
-  "quota.resetTickets": "{n} reset tickets left",
-  "quota.resetTicketsUnknown": "Reset tickets left: unknown",
+  "coupon.count": "Reset coupons: {n}",
+  "coupon.unknown": "Reset coupons: unknown",
+  "coupon.expires": "expires {date}",
+  "coupon.expiryUnknown": "expiry unknown",
   "status.active": "Active",
 
   "settings.hubServer": "Hub / Proxy Server",

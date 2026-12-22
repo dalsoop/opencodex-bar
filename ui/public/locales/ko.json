@@ -1,5 +1,5 @@
 {
-  "action.useTicketsInDashboard": "허브 대시보드에서 사용",
+  "action.useCouponsInDashboard": "허브 대시보드에서 사용",
   "app.title": "GUJO OpenCodex Bar",
   "action.refresh": "지금 새로고침",
   "action.settings": "설정",
@@ -15,8 +15,10 @@
   "section.accounts": "계정",
   "quota.checkedAgo": "{ago} 전 조회",
   "quota.checkedAt": "마지막 조회 {ts}",
-  "quota.resetTickets": "리셋 티켓 {n}장 남음",
-  "quota.resetTicketsUnknown": "남은 리셋 티켓 미조회",
+  "coupon.count": "리셋 쿠폰 {n}장",
+  "coupon.unknown": "리셋 쿠폰 미조회",
+  "coupon.expires": "{date} 만료",
+  "coupon.expiryUnknown": "만료일 미조회",
   "status.active": "사용 중",
 
   "settings.hubServer": "Hub / Proxy Server",
