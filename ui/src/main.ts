@@ -1,3 +1,4 @@
+import { couponText } from "./coupons";
 import { getLocale, setLocale, t, translateBackendError } from "./i18n";
 import { getProviderIconSvg } from "./icons";
 import {
@@ -291,35 +292,26 @@ async function doSwitch(prov: ProviderId, idSuffix: string): Promise<void> {
   }
 }
 
-function ticketCount(account: HubAccount): number | null {
-  const n = account.quota?.resetCredits;
-  return typeof n === "number" && n >= 0 ? n : null;
-}
-
 /**
- * Reset tickets left, or "unknown" when the Hub did not say. Tickets are used in the Hub
- * dashboard, which confirms the account first, so the badge opens that provider's accounts
- * there, in the app's own dashboard window.
+ * Coupons are used in the Hub dashboard, which confirms the account first, so the line opens
+ * that provider's accounts there, in the app's own dashboard window.
  */
-function ticketBadge(account: HubAccount, provider: ProviderId): HTMLButtonElement {
-  const n = ticketCount(account);
-  const tix = el("button", n ? "badge tix" : "badge tix none");
-  tix.type = "button";
-  tix.innerHTML = TICKET_SVG;
-  tix.append(n === null ? t("status.unknown") : String(n));
-  const count = n === null ? t("quota.resetTicketsUnknown") : t("quota.resetTickets", { n });
-  tix.title = `${count} · ${t("action.useTicketsInDashboard")}`;
-  tix.setAttribute("aria-label", tix.title);
-  tix.onclick = (ev) => {
+function couponLine(account: HubAccount, provider: ProviderId): HTMLButtonElement {
+  const line = el("button", account.quota?.resetCredits ? "coupons have" : "coupons");
+  line.type = "button";
+  line.innerHTML = TICKET_SVG;
+  line.append(couponText(account.quota));
+  line.title = t("action.useCouponsInDashboard");
+  line.onclick = (ev) => {
     // The card behind it switches accounts on click.
     ev.stopPropagation();
     const route = `providers?${new URLSearchParams({ provider, tab: "accounts" })}`;
     openDashboard(`${hubBaseUrl()}/#${route}`).catch(() => {});
   };
-  return tix;
+  return line;
 }
 
-function renderAccountCard(view: AccountView, prov: ProviderDef, ticketsShown: boolean): HTMLElement {
+function renderAccountCard(view: AccountView, prov: ProviderDef, couponsShown: boolean): HTMLElement {
   const isCur = Boolean(view.account.active);
   const card = el(
     "div",
@@ -335,7 +327,6 @@ function renderAccountCard(view: AccountView, prov: ProviderDef, ticketsShown: b
   name.title = isCur ? `${view.name} · ${t("status.active")}` : view.name;
   top.append(dot, name);
   if (view.planTxt) top.append(el("span", "badge", view.planTxt));
-  if (ticketsShown) top.append(ticketBadge(view.account, prov.id));
   top.append(el("span", "card-sp"));
 
   const reset = view.resetAt ? fmtReset(view.resetAt) : "";
@@ -375,6 +366,7 @@ function renderAccountCard(view: AccountView, prov: ProviderDef, ticketsShown: b
   card.append(top, main);
   const wins = renderSubWindows(view, prov);
   if (wins) card.appendChild(wins);
+  if (couponsShown) card.appendChild(couponLine(view.account, prov.id));
   const age = checkedAgo(view.account.quota?.updatedAt);
   if (age) card.appendChild(age);
   return card;
@@ -439,10 +431,9 @@ function renderDetail(prov: ProviderDef | undefined): void {
     return;
   }
 
-  // A provider whose Hub reports reset tickets for any account shows the count on every account.
-  const ticketsShown = accs.some((a) => ticketCount(a) !== null);
+  const couponsShown = prov.id === "openai" || accs.some((a) => a.quota?.resetCredits != null);
   const list = el("div", "cards");
-  for (const view of views) list.appendChild(renderAccountCard(view, prov, ticketsShown));
+  for (const view of views) list.appendChild(renderAccountCard(view, prov, couponsShown));
   root.appendChild(list);
 }
 

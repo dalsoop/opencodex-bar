@@ -23,8 +23,10 @@ export interface AccountQuota {
   weeklyResetAt?: number | null;
   monthlyPercent?: number | null;
   monthlyResetAt?: number | null;
-  /** Manual rate-limit reset tickets left; only some providers report it. */
+  /** Manual rate-limit reset coupons left; only some providers report it. */
   resetCredits?: number | null;
+  /** When those coupons expire (ms since epoch), as far as the Hub knows. */
+  resetCreditExpiries?: number[];
   /** When the Hub last observed this quota (ms since epoch). */
   updatedAt?: number | null;
   customWindows?: CustomWindow[] | null;

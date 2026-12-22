@@ -70,9 +70,12 @@ pub struct AccountQuota {
     pub weekly_reset_at: Option<i64>,
     pub monthly_percent: Option<f64>,
     pub monthly_reset_at: Option<i64>,
-    /// Manual rate-limit reset tickets left (Codex accounts); absent when the Hub does not report it.
+    /// Manual rate-limit reset coupons left (Codex accounts); absent when the Hub does not report it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_credits: Option<i64>,
+    /// When those coupons expire (ms since epoch), as far as the Hub knows.
+    #[serde(default)]
+    pub reset_credit_expiries: Vec<i64>,
     #[serde(default)]
     pub custom_windows: Vec<CustomWindow>,
     pub updated_at: Option<i64>,

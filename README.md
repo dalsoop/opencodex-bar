@@ -135,7 +135,7 @@ The app calls two endpoints, both with the Read Key in the `x-opencodex-hub-acco
 - `GET /v1/hub-accounts` returns `{ "schemaVersion": 1, "providers": { ... } }`. The refresh button and **Refresh now** add `?refresh=1`, asking the Hub to read the providers again rather than answer from what it holds; the regular poll never does. A Hub that ignores the parameter still works.
 - `POST /v1/hub-accounts/switch` takes `{ "provider": "...", "idSuffix": "...." }`.
 
-An account's `quota.resetCredits`, when the Hub reports it for any account of a provider, is shown as a ticket count on every account of that provider ("N/A" where it is missing). Clicking it opens that provider's accounts in the Hub dashboard (`/#providers?provider=<id>&tab=accounts`), where tickets are used, in a window of the app itself (the system browser on mobile). That window keeps its own web storage, so a dashboard sign-in there lasts across openings and restarts.
+An account's `quota.resetCredits` is the number of reset coupons it has left, and `quota.resetCreditExpiries` lists when they expire (milliseconds since the epoch). Codex accounts always show a coupon line. Accounts of another provider show it when the Hub reports `resetCredits` for any of them. A missing count or expiry reads as "unknown". Clicking the line opens that provider's accounts in the Hub dashboard (`/#providers?provider=<id>&tab=accounts`), where coupons are used, in a window of the app itself (the system browser on mobile). That window keeps its own web storage, so a dashboard sign-in there lasts across openings and restarts.
 
 </details>
 
