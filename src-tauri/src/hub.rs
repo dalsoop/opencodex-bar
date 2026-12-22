@@ -502,6 +502,30 @@ pub fn is_usable(a: &HubAccount) -> bool {
 }
 
 #[cfg(test)]
+mod coupon_tests {
+    use super::HubAccount;
+
+    /// What the window receives for a quota as the Hub sent it.
+    fn shown(quota: &str) -> serde_json::Value {
+        let account: HubAccount = serde_json::from_str(&format!(r#"{{"quota":{quota}}}"#)).unwrap();
+        serde_json::to_value(account).unwrap()["quota"].take()
+    }
+
+    #[test]
+    fn coupon_count_and_expiries_reach_the_window() {
+        let quota = shown(r#"{"resetCredits":2,"resetCreditExpiries":[1798934400000,1800403200000]}"#);
+        assert_eq!(quota["resetCredits"], 2);
+        assert_eq!(quota["resetCreditExpiries"], serde_json::json!([1798934400000_i64, 1800403200000_i64]));
+    }
+
+    #[test]
+    fn a_measured_zero_is_not_an_unknown_count() {
+        assert_eq!(shown(r#"{"resetCredits":0}"#)["resetCredits"], 0);
+        assert!(shown("{}").get("resetCredits").is_none());
+    }
+}
+
+#[cfg(test)]
 mod url_tests {
     use super::hub_accounts_url;
 
