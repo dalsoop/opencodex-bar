@@ -268,9 +268,12 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   background: var(--t1);
   color: var(--inv);
   opacity: 0;
-  pointer-events: none;
 }
 .go:hover { text-decoration: none; }
+/* Without a pointer that hovers, a tap must not hit a button that nobody sees. */
+@media (hover: none) {
+  .go { pointer-events: none; }
+}
 .row:hover > .go, .row:focus-within > .go, .row:has(> .tip.kept) > .go { opacity: 1; pointer-events: auto; }
 .row:has(> .go):is(:hover, :focus-within, :has(> .tip.kept)) :is(.fig, .mini) { visibility: hidden; }
 
