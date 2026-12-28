@@ -32,7 +32,7 @@ function endList(snapshot: HubSnapshot | null, showAccount: (provider: ProviderI
       ev.stopPropagation();
       showAccount(provider, account);
     };
-    row.append(open, ...planPageButton("btn", provider, `ending-${i}-check`));
+    row.append(open, ...planPageButton("btn", provider, account, `ending-${i}-check`));
     list.append(row);
   });
   return [head, list];

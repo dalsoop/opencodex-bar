@@ -2,7 +2,7 @@ import { CALENDAR_SVG, el } from "./dom";
 import { changeEnd, endOf, endText } from "./ends";
 import { t, translateBackendError } from "./i18n";
 import { getProviderDef } from "./providers";
-import { openExternalUrl } from "./tauri";
+import { openForAccount } from "./tauri";
 import { isKept } from "./tip";
 import type { EndWish, HubAccount, ProviderId } from "./types";
 
@@ -17,8 +17,8 @@ export const isEnteringEnd = (): boolean =>
 const iso = (date: Date): string => new Intl.DateTimeFormat("sv-SE").format(date);
 const inYears = (n: number): string => iso(new Date(new Date().setFullYear(new Date().getFullYear() + n)));
 
-/** Leads to the provider's own page of the subscription; whose it shows is up to the sign-in of the browser. */
-export function planPageButton(className: string, provider: ProviderId, key: string): HTMLButtonElement[] {
+/** Leads to the provider's own page of the subscription, in the browser profile that belongs to the account. */
+export function planPageButton(className: string, provider: ProviderId, account: HubAccount, key: string): HTMLButtonElement[] {
   const { name, planPage } = getProviderDef(provider);
   if (!planPage) return [];
   const button = el("button", className, t("end.check"));
@@ -26,7 +26,11 @@ export function planPageButton(className: string, provider: ProviderId, key: str
   button.dataset.key = key;
   button.title = planPage;
   button.setAttribute("aria-label", `${name}, ${t("end.check")}`);
-  button.onclick = () => openExternalUrl(planPage).catch(() => {});
+  button.onclick = async () => {
+    button.disabled = true;
+    await openForAccount(provider, account, planPage).catch(() => {});
+    button.disabled = false;
+  };
   return [button];
 }
 
@@ -67,7 +71,7 @@ export function endLine(account: HubAccount, provider: ProviderId, key: string, 
   if (entry?.ownId !== ownId) {
     if (end) line.append(el("span", "", endText(end)), act("way", t("end.extend"), "extend", () => void change("extend")), act("way", t("end.change"), "enter", enter));
     else line.append(act("way plain", t("end.enter"), "enter", enter));
-    line.append(...planPageButton("way", provider, `${key}-end-check`));
+    line.append(...planPageButton("way", provider, account, `${key}-end-check`));
     return [line];
   }
 

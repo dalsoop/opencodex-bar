@@ -6,6 +6,7 @@ import type {
   EndWish,
   Ends,
   GetStateResponse,
+  HubAccount,
   HubSnapshot,
   MapWish,
   ModelList,
@@ -109,6 +110,12 @@ export function onSnapshotUpdated(handler: (snapshot: HubSnapshot) => void): Pro
   return window.__TAURI__.event.listen<HubSnapshot>("snapshot-updated", (e) => {
     handler(e.payload);
   });
+}
+
+/** Opens a page in the browser profile of the account; where that is not possible, as any other link. */
+export function openForAccount(provider: ProviderId, account: HubAccount, url: string): Promise<void> {
+  const args = { ownId: account.ownId ?? "", provider, address: account.email ?? account.label ?? "", url };
+  return window.__TAURI__.core.invoke<void>("open_for_account", args).catch(() => openExternalUrl(url));
 }
 
 export function openExternalUrl(url: string): Promise<void> {

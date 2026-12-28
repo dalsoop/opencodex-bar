@@ -9,6 +9,8 @@ mod gap;
 mod gujo;
 mod hub;
 #[cfg(desktop)]
+mod profiles;
+#[cfg(desktop)]
 mod tray_icon;
 
 use ends::Ends;
@@ -581,6 +583,23 @@ async fn close_onboarding(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// A phone's browser has no profiles; the window opens the page as any other link then.
+#[cfg(mobile)]
+#[tauri::command]
+async fn open_for_account() -> Result<(), String> {
+    Err("err:profile:no_browser".into())
+}
+
+/// Opens a provider's page in the browser profile that belongs to the account.
+#[cfg(desktop)]
+#[tauri::command]
+async fn open_for_account(own_id: String, provider: String, address: String, url: String) -> Result<(), String> {
+    let kept = hub::config_path().with_file_name("profiles.json");
+    let name = profiles::visible_name(&provider_display_name(&provider), &address);
+    let opened = tauri::async_runtime::spawn_blocking(move || profiles::open(&kept, &own_id, &name, &url));
+    opened.await.map_err(|e| e.to_string())?
+}
+
 // Single full-screen webview on mobile: the dashboard opens in the system browser.
 #[cfg(mobile)]
 #[tauri::command]
@@ -830,6 +849,7 @@ pub fn run() {
             change_model_list,
             subscription_ends,
             change_subscription_end,
+            open_for_account,
         ]);
 
     #[cfg(desktop)]
