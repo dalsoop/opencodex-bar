@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -113,6 +114,10 @@ pub struct HubAccount {
     pub id: String,
     #[serde(default)]
     pub id_suffix: String,
+    /// The name under which this app keeps what it knows about the account itself. It is made of the Hub's id, which
+    /// for a provider with a sign-in comes from the provider's own account: the same after a new sign-in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub own_id: String,
     pub label: Option<String>,
     pub email: Option<String>,
     pub plan: Option<String>,
@@ -433,6 +438,13 @@ pub fn resolve_creds(cfg: &AppConfig) -> Option<ResolvedCreds> {
     try_sops_creds(cfg)
 }
 
+fn own_id(provider: &str, id: &str) -> String {
+    if id.is_empty() {
+        return String::new();
+    }
+    Sha256::digest(format!("{provider}\0{id}")).iter().take(12).map(|byte| format!("{byte:02x}")).collect()
+}
+
 fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>, now_ms: i64) -> HashMap<String, Vec<HubAccount>> {
     for (provider, accs) in raw.iter_mut() {
         for (i, a) in accs.iter_mut().enumerate() {
@@ -449,6 +461,7 @@ fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>, now_ms: i64) ->
                 let start = chars.len().saturating_sub(4);
                 a.id_suffix = chars[start..].iter().collect();
             }
+            a.own_id = own_id(provider, &a.id);
             // Never retain full upstream account ID in memory/UI
             a.id.clear();
             if let Some(row) = a.more.get_mut("hub").and_then(|row| row.as_object_mut()) {

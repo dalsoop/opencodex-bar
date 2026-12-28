@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { translateBackendError } from "../src/i18n";
-import { headline, quotaPools } from "../src/providers";
+import { headline, planOf, quotaPools } from "../src/providers";
 import { accountState, canSwitchTo, figure, hubNotice, isOldReading, providerNotice, readingNote, refreshResult } from "../src/state";
 import type { AccountFlag, HubAccount, HubSnapshot } from "../src/types";
 import recorded from "./hub-accounts.json";
@@ -23,14 +23,12 @@ afterAll(() => {
   setSystemTime();
 });
 
-test("a used-up account says what is used up and until when, or that nobody knows", () => {
+test("a full account leaves the saying to its bars, and speaks only of what they do not show", () => {
   const quota = { fiveHourPercent: 100, fiveHourResetAt: at(17, 10), weeklyPercent: 100, weeklyResetAt: at(13, 0) };
-  expect(accountState(account("quotaExhausted", { backAt: at(17, 10), quota })).why).toBe(
-    "5시간 할당량을 모두 사용했습니다. 17:10에 다시 사용할 수 있습니다(3시간 10분 남음)."
-  );
+  expect(accountState(account("quotaExhausted", { backAt: at(17, 10), quota })).why).toBe("");
   expect(accountState(account("rateLimited", { backAt: at(17, 10) }))).toMatchObject({
     word: "요청 제한",
-    why: "17:10에 다시 사용할 수 있습니다(3시간 10분 남음).",
+    why: "요청 제한 · 17:10 초기화",
   });
   expect(accountState(account("quotaExhausted")).why).toBe("언제 다시 사용할 수 있는지 알 수 없습니다.");
 });
@@ -54,7 +52,7 @@ test("a pause by opencodex itself is told apart from one by hand, both with the 
   const auto = account("paused", { hub: { pauseDetails: { reason: "organization_disabled", pausedAt: at(13, 50) } } });
   expect(accountState(auto)).toMatchObject({
     word: "자동으로 멈춤",
-    why: "13:50 · 조직 비활성화. 다시 켤 때까지 멈춰 있습니다.",
+    why: "13:50 · 조직 비활성화",
     way: "opencodex에서 다시 켜기 ↗",
   });
   const unknown = account("paused", { hub: { pauseDetails: { reason: "a_new_reason" } } });
@@ -117,11 +115,22 @@ test("one line says that a provider is all used up, or that its last account nea
   expect([line({}, left(79)), line({}, [account("ok", { usedPercent: 99 })])]).toEqual(["", ""]);
 });
 
+test("a plan is shown by its name, with a mark while it may have changed, and never as an identifier", () => {
+  const plan = (name: string, planCheck?: HubAccount["planCheck"]) => planOf(account("ok", { plan: name, planCheck }));
+  expect(plan("Max 5x")).toEqual({ label: "Max 5x", note: "", checked: "" });
+  expect(["g1-pro-tier", "g1-ultra-tier", "Ultra"].map((name) => plan(name)?.label)).toEqual(["Pro", "Ultra", "Ultra"]);
+  expect(plan("Max 5x", { at: at(9, 5), nextBy: at(17, 5) })).toEqual({ label: "Max 5x", note: "", checked: "09:05에 확인" });
+  expect(plan("Max 5x", { at: at(9, 5), nextBy: at(0, 1, 29), mayHaveChanged: true })).toMatchObject({ label: "Max 5x?", note: "요금제 확인 12월 29일 00:01" });
+  expect(plan("default_claude_ai", { nextBy: at(17, 5) })).toMatchObject({ label: "요금제 확인 중", note: "요금제 확인 17:05" });
+  expect(plan("default_claude_ai", { nextBy: at(13, 5) })).toMatchObject({ label: "요금제 확인 중", note: "" });
+  expect(plan("")).toBeNull();
+});
+
 test("a Hub that does not answer is not taken for used-up accounts", () => {
   const read = new Date(at(13, 40)).toISOString();
-  expect(hubNotice("err:connect:refused", read)).toEqual({ line: "허브에 연결할 수 없음 · 13:40에 읽은 값", more: "할당량 소진과는 다른 문제입니다." });
-  expect(hubNotice("err:http:502")).toMatchObject({ line: "허브가 답하지 않음" });
-  expect(hubNotice("err:http:401")).toBeNull();
+  expect(hubNotice("err:connect:refused", read)).toBe("허브에 연결할 수 없음 · 13:40에 읽은 값");
+  expect(hubNotice("err:http:502")).toBe("허브가 답하지 않음");
+  expect(hubNotice("err:http:401")).toBe("");
 });
 
 test("every window that opencodex reports has a row", () => {

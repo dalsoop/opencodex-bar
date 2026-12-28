@@ -4,6 +4,13 @@ import { el } from "./dom";
 let kept = "";
 let shown: { row: HTMLElement; hide: () => void } | null = null;
 
+export const isKept = (key: string): boolean => kept === key;
+
+/** Lets the row that is drawn next under this key come up with its detail open. */
+export function keepOpen(key: string): void {
+  kept = key;
+}
+
 const EDGE = 6;
 
 /** Below the whole list, where it covers no row; without room there, beside its own row; else at the pane's end. */

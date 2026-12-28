@@ -69,13 +69,10 @@ export function accountState(account: HubAccount): AccountState {
     case "quotaLimited":
     case "quotaExhausted":
     case "quotaFull": {
-      const full = quotaPools(account.quota).flatMap((pool) =>
-        pool.rows
-          .filter((row) => row.used >= 100 && (!row.resetAt || countdown(row.resetAt)))
-          .map((row) => (pool.named ? `${pool.name} ${row.label}` : row.label))
-      );
-      const back = backAt ? t("state.backAt", { time: clock(backAt), left: countdown(backAt) }) : t("state.backUnknown");
-      return { ...state, why: [full.length ? t("state.usedUp", { windows: full.join(", ") }) : "", back].filter(Boolean).join(" ") };
+      // A full bar and its reset say it all. Without one the line names a time and nothing says what for.
+      const shown = quotaPools(account.quota).some((pool) => pool.rows.some((row) => row.used >= 100 && (!row.resetAt || countdown(row.resetAt))));
+      if (shown) return state;
+      return { ...state, why: backAt ? `${state.word} · ${t("quota.resetsAt", { when: clock(backAt) })}` : t("state.backUnknown") };
     }
     default:
       return state;
@@ -109,7 +106,7 @@ export function readingNote(account: HubAccount): string {
     const key = `pws.quotaFailure.${quotaFailure}`;
     return [t("reading.failed", { reason: t(key) === key ? t("reading.noReason") : t(key) }), last].filter(Boolean).join(" ");
   }
-  if (!measured) return t(account.flag === "ok" ? "pws.quotaUnavailable" : "pws.accountQuotaUnavailable");
+  if (!measured) return t(account.flag === "ok" ? "pws.quotaUnavailable" : "reading.none");
   return last;
 }
 
@@ -151,11 +148,11 @@ export function providerNotice(prov: ProviderDef, snapshot: HubSnapshot, account
 }
 
 /** Why there is no fresh answer: the way to the Hub, or the Hub itself. Never to be taken for used-up accounts. */
-export function hubNotice(error: string, fetchedAt?: string | null): { line: string; more: string } | null {
+export function hubNotice(error: string, fetchedAt?: string | null): string {
   const status = Number(error.match(/^err:http:(\d+)/)?.[1]);
   const what = error.startsWith("err:connect:") ? "notice.unreachable" : status >= 500 ? "notice.hubSilent" : "";
-  if (!what) return null;
+  if (!what) return "";
   const time = fetchedAt ? clock(Date.parse(fetchedAt)) : "";
   const last = time ? t("notice.lastAnswer", { time }) : "";
-  return { line: [t(what), last].filter(Boolean).join(" · "), more: t("notice.notQuota") };
+  return [t(what), last].filter(Boolean).join(" · ");
 }

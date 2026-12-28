@@ -2,17 +2,19 @@ import { getLocale, t } from "./i18n";
 import { displayName, getProviderDef } from "./providers";
 import type { HubAccount, HubSnapshot, ProviderId, Ticket } from "./types";
 
-/** The providers whose accounts can hold reset tickets, with opencodex's words for how many and for not read. */
-const WORDS: Readonly<Record<ProviderId, readonly [count: string, unread: string]>> = {
-  anthropic: ["anthropicGrant.badgeAria", "anthropicGrant.badgeErrorAria"],
-  openai: ["codexAuth.resetCreditsAria", "coupon.unknown"],
-  xai: ["grokCoupon.badgeAria", "grokCoupon.badgeErrorAria"],
+/** The providers whose accounts can hold reset tickets, with opencodex's words for tickets that could not be read. */
+const UNREAD: Readonly<Record<ProviderId, string>> = {
+  anthropic: "anthropicGrant.badgeErrorAria",
+  openai: "coupon.unknown",
+  xai: "grokCoupon.badgeErrorAria",
 };
 
-const CLEARS: Readonly<Record<string, string>> = {
-  five_hour: "anthropicGrant.clearsFiveHour",
-  seven_day: "anthropicGrant.clearsWeekly",
-  seven_day_overage_included: "anthropicGrant.clearsOverage",
+/** What a use resets: in a word, and as the name of the limit. */
+const CLEARS: Readonly<Record<string, readonly [word: string, limit: string]>> = {
+  five_hour: ["acctTable.fiveHour", "anthropicGrant.clearsFiveHour"],
+  seven_day: ["acctTable.weekly", "anthropicGrant.clearsWeekly"],
+  // Anthropic's name for the weekly allowance of Fable. It has nothing to do with the usage that is paid for.
+  seven_day_overage_included: ["coupon.fable", "coupon.fableLimit"],
 };
 
 export interface TicketLine {
@@ -29,7 +31,7 @@ export function ticketText(ticket: Ticket): string {
   return [
     [name, left > 1 ? `×${left}` : ""].filter(Boolean).join(" "),
     date ? t("anthropicGrant.confirmExpires", { date }) : t("coupon.expiryUnknown"),
-    clears?.length ? t("anthropicGrant.confirmClears", { windows: clears.map((c) => (CLEARS[c] ? t(CLEARS[c]) : c)).join(", ") }) : "",
+    clears?.length ? t("anthropicGrant.confirmClears", { windows: clears.map((c) => (CLEARS[c] ? t(CLEARS[c][1]) : c)).join(", ") }) : "",
     usableNow === false ? t(useRequiresLimit ? "anthropicGrant.requiresLimit" : "anthropicGrant.notUsable") : "",
   ]
     .filter(Boolean)
@@ -62,7 +64,7 @@ export interface HeldTicket {
 export function allTickets(snapshot: HubSnapshot | null): { held: HeldTicket[]; unread: string[] } {
   const held: HeldTicket[] = [];
   const unread: string[] = [];
-  for (const provider of Object.keys(WORDS)) {
+  for (const provider of Object.keys(UNREAD)) {
     for (const account of snapshot?.providers?.[provider] ?? []) {
       const name = displayName(account);
       const tickets = heldTickets(account);
@@ -74,13 +76,21 @@ export function allTickets(snapshot: HubSnapshot | null): { held: HeldTicket[]; 
   return { held, unread };
 }
 
-/** One line per reset ticket with its name, end and effect; else that there is none, or that it could not be read. */
+/** The reset tickets of an account in short, one line for all that do the same until the same day. */
 export function ticketLines(account: HubAccount, provider: ProviderId): TicketLine[] {
-  const words = WORDS[provider];
-  if (!words) return [];
+  const unread = UNREAD[provider];
+  if (!unread) return [];
   const coming = heldTickets(account);
-  if (!coming) return [{ text: t(words[1]), have: false }];
-  const count = t(words[0], { count: coming.reduce((sum, ticket) => sum + ticket.left, 0) });
-  if (!coming.length) return [{ text: count, have: false }];
-  return coming.map((ticket, i) => ({ text: i ? ticketText(ticket) : `${count}: ${ticketText(ticket)}`, have: true }));
+  if (!coming) return [{ text: t(unread), have: false }];
+  if (!coming.length) return [{ text: t("coupon.zero"), have: false }];
+  const lines = new Map<string, { what: string; until: string; count: number }>();
+  for (const { left, endsAt, clears } of coming) {
+    const what = (clears ?? []).map((c) => (CLEARS[c] ? t(CLEARS[c][0]) : c)).join("·");
+    const until = endsAt
+      ? t("coupon.until", { date: new Date(endsAt).toLocaleDateString(getLocale(), { month: "short", day: "numeric" }) })
+      : t("coupon.expiryUnknown");
+    const line = lines.get(what + until) ?? { what, until, count: 0 };
+    lines.set(what + until, { ...line, count: line.count + left });
+  }
+  return [...lines.values()].map(({ what, until, count }) => ({ text: `${t("coupon.short", { what, count }).trim()} · ${until}`, have: true }));
 }

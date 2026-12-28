@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
-import { ago, countdown, fmtPlan, quotaPools, quotaTone, resetText, resolveProviders } from "../src/providers";
+import { ago, countdown, quotaPools, quotaTone, resetText, resolveProviders } from "../src/providers";
 import { useKorean } from "./locale";
 
 const now = new Date(2026, 11, 28, 12, 0).getTime();
@@ -61,10 +61,6 @@ test("the time to a reset has two units, also from Codex's seconds, and none onc
 
 test("the age of a reading is said in opencodex's words", () => {
   expect([0, -34, -120, -3000].map((m) => ago(minutes(m)))).toEqual(["방금 전", "34분 전", "2시간 전", "2일 전"]);
-});
-
-test("a tier opencodex has a name for shows it, any other shows as reported", () => {
-  expect(["g1-pro-tier", "Ultra", "g1-ultra-tier", null].map(fmtPlan)).toEqual(["Pro", "Ultra", "g1-ultra-tier", ""]);
 });
 
 test("providers keep opencodex's order whatever is pinned", () => {

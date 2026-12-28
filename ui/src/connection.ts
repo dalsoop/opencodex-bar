@@ -1,5 +1,5 @@
 import { t } from "./i18n";
-import { clock, countdown, displayName, getProviderDef } from "./providers";
+import { clock, displayName, getProviderDef } from "./providers";
 import { accountState, canSwitchTo, outLine } from "./state";
 import type {
   Answered,
@@ -23,9 +23,13 @@ export const PROGRAMS: Readonly<Record<ClientId, { name: string; provider: Provi
 type Snap = HubSnapshot | null;
 
 const accountsOf = (snap: Snap, provider: ProviderId): HubAccount[] => snap?.providers?.[provider] ?? [];
-const canAnswer = (snap: Snap, provider: ProviderId): boolean => accountsOf(snap, provider).some((a) => a.usable);
 
-export const modelsFor = (snap: Snap, client: ClientId): HubModel[] => snap?.models?.[client] ?? [];
+/** The models a program can ask for, those of its own provider first. */
+export function modelsFor(snap: Snap, client: ClientId): HubModel[] {
+  const models = snap?.models?.[client] ?? [];
+  const own = (m: HubModel): boolean => m.provider === PROGRAMS[client].provider;
+  return [...models.filter(own), ...models.filter((m) => !own(m))];
+}
 /** A model without its provider, which the list says already ("gpt-6.3-astra (native)", "xai/grok-4.7"). */
 export const modelName = (model: HubModel): string => (model.name || model.id).replace(/^.*\//, "").replace(/ \([^)]*\)$/, "");
 
@@ -67,7 +71,6 @@ export function answering(state: ClientState, snap: Snap): { model?: HubModel; p
 
 export type Way =
   | { kind: "route" | "coupons" | "undoMap"; label: string }
-  | { kind: "go-on"; label: string; model: HubModel }
   | { kind: "account"; label: string; provider: ProviderId; account: HubAccount; name: string }
   | { kind: "page"; label: string; provider: ProviderId };
 
@@ -77,14 +80,6 @@ export interface Block {
   title: string;
   why: string;
   ways: Way[];
-}
-
-/** The model to go on with when a provider is out: the newest of another one that can answer. Never Grok. */
-export function suggestion(client: ClientId, snap: Snap, out: ProviderId): HubModel | undefined {
-  const able = modelsFor(snap, client).filter(
-    (m) => m.provider !== out && m.provider !== "xai" && !/grok/i.test(`${m.id} ${m.name ?? ""}`) && canAnswer(snap, m.provider)
-  );
-  return able.sort((a, b) => versionOf(modelName(b)) - versionOf(modelName(a)))[0];
 }
 
 const leastUsed = (accounts: HubAccount[]): HubAccount | undefined =>
@@ -103,17 +98,16 @@ export function blocked(state: ClientState, snap: Snap): Block | null {
   const name = getProviderDef(provider).name;
   const out = snap.out?.[provider];
   if (out) {
-    const back = out.backAt ? t("block.back", { time: clock(out.backAt), left: countdown(out.backAt) }) : t("block.backUnknown");
-    const next = suggestion(state.client, snap, provider);
     const tickets = accounts.some((a) => a.tickets?.items?.length || a.quota?.resetCredits);
     const changed = state.client === "claude" && mapChange(snap);
-    const ways: Way[] = changed ? [{ kind: "undoMap", label: t("action.undo") }] : next ? [{ kind: "go-on", label: t("block.goOn", { model: modelName(next) }), model: next }] : [];
+    // Another model is his to choose in the list below; none is put forward here.
+    const ways: Way[] = changed ? [{ kind: "undoMap", label: t("action.undo") }] : [];
     if (tickets) ways.push({ kind: "coupons", label: t("block.coupons") });
     if (!ways.length) ways.push(toOwn);
     return {
       mark: t("mark.out"),
       title: outLine(name, out),
-      why: [back, next || changed ? "" : t("block.noOther")].filter(Boolean).join(" "),
+      why: out.backAt ? "" : t("block.backUnknown"),
       ways,
     };
   }
@@ -166,10 +160,10 @@ export function shorterWindow(snap: Snap, from: string, to: HubModel): number | 
 }
 
 /** Why the chosen model cannot answer on every computer; empty when it can. */
-export function whyNotEverywhere(snap: Snap, to: HubModel, all: boolean): string {
+export function whyNotEverywhere(snap: Snap, to: HubModel): string {
   if (isCut(snap)) return t("pick.cut");
   if (!canChangeMap(snap)) return t("pick.notOffered");
   if (mapChange(snap)) return t("pick.undoFirst");
-  if (!all && !replaceable(snap, to, null).length) return t("pick.nothingToReplace");
+  if (!replaceable(snap, to, null).length) return t("pick.nothingToReplace");
   return "";
 }

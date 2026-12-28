@@ -1,5 +1,7 @@
 import { renderCoupons, ticketCount } from "./couponPane";
 import { ticketLines } from "./coupons";
+import { endLine, isEnteringEnd } from "./endLine";
+import { endMark, endOf, endText, readEnds } from "./ends";
 import { TICKET_SVG, bar, byId, el, providerIcon, redraw, tabStop } from "./dom";
 import { getLocale, setLocale, t, translateBackendError } from "./i18n";
 import {
@@ -7,7 +9,7 @@ import {
   DEFAULT_PINNED,
   countdown,
   displayName,
-  fmtPlan,
+  planOf,
   quotaPools,
   quotaTone,
   resetText,
@@ -46,7 +48,7 @@ import {
   togglePin,
   updateConfig,
 } from "./tauri";
-import { withTip } from "./tip";
+import { keepOpen, withTip } from "./tip";
 import type {
   AppConfig,
   HubAccount,
@@ -109,6 +111,11 @@ function selectProvider(id: ProviderId): void {
   selectedProviderId = id;
   // The settings over the coupons show this list too.
   showTab("accounts");
+}
+
+function showAccount(provider: ProviderId, account: HubAccount): void {
+  keepOpen(rowKey(provider, account));
+  selectProvider(provider);
 }
 
 function renderRail(ordered: readonly ProviderDef[], selected: ProviderDef | undefined): void {
@@ -220,13 +227,17 @@ function windowGrid(account: HubAccount, provider: ProviderId): HTMLElement | nu
 }
 
 /** What an account's line leaves out. */
-function accountDetail(account: HubAccount, prov: ProviderDef, turn: string): HTMLElement[] {
+function accountDetail(account: HubAccount, prov: ProviderDef, key: string): HTMLElement[] {
   const { why, way } = accountState(account);
   const head = el("div", "tip-head");
   head.append(el("b", "ell", displayName(account)));
-  const plan = fmtPlan(account.plan);
-  if (plan) head.append(el("span", "badge ell", plan));
-  const parts: (HTMLElement | null)[] = [head, turn ? el("p", "note", turn) : null];
+  const plan = planOf(account);
+  if (plan) {
+    const badge = el("span", "badge ell", plan.label);
+    badge.title = plan.checked;
+    head.append(badge);
+  }
+  const parts: (HTMLElement | null)[] = [head, plan?.note ? el("p", "note", plan.note) : null];
   if (why) {
     const said = el("p", "note", why);
     said.title = account.hub?.pauseEvidence?.message ?? "";
@@ -234,28 +245,34 @@ function accountDetail(account: HubAccount, prov: ProviderDef, turn: string): HT
     parts.push(said);
   }
   const note = readingNote(account);
-  parts.push(windowGrid(account, prov.id), ...ticketRows(account, prov.id), note ? el("p", "note", note) : null);
+  parts.push(windowGrid(account, prov.id), ...ticketRows(account, prov.id), note ? el("p", "note", note) : null, ...endLine(account, prov.id, key, renderMain));
   return parts.filter((part) => part !== null);
 }
+
+const rowKey = (prov: ProviderId, account: HubAccount): string => `${prov}-${account.idSuffix ?? account.ordinal}`;
 
 /** One account in one line: its turn, name and plan, and the one figure that matters now. */
 function accountRow(account: HubAccount, prov: ProviderDef, several: boolean): HTMLElement {
   const name = displayName(account);
-  const plan = fmtPlan(account.plan);
+  const plan = planOf(account)?.label;
+  const end = endOf(account);
+  const ending = end ? endMark(end) : "";
   const said = figure(account, prov.id);
   const blocked = isBlocked(account);
-  const key = `${prov.id}-${account.idSuffix ?? account.ordinal}`;
+  const key = rowKey(prov.id, account);
   const row = el("div", ["row", account.active ? "cur" : "", blocked ? "out" : "", isOldReading(account) && !blocked ? "old" : ""].filter(Boolean).join(" "));
 
   const open = el("button", "row-main");
   open.type = "button";
   open.dataset.key = key;
   open.append(el("span", account.active ? "turn on" : "turn", several && account.turn ? String(account.turn) : ""), el("span", "row-name ell", name));
+  if (ending) open.append(el("span", "ending", ending));
   if (plan) open.append(el("span", "badge ell", plan));
-  if (!blocked) open.append(accountBar(account, "mini"));
+  // With a third word in the line the name needs the room; the figure says the same as the bar.
+  if (!blocked && !ending) open.append(accountBar(account, "mini"));
   open.append(el("b", account.flag === "reauth" ? "fig bad" : "fig", said));
   const turn = account.active ? t("prov.accountActive") : account.turn ? t("row.turnShort", { n: account.turn }) : "";
-  open.setAttribute("aria-label", [turn, name, plan, said].filter(Boolean).join(", "));
+  open.setAttribute("aria-label", [turn, name, end && ending ? endText(end) : "", plan, said].filter(Boolean).join(", "));
   row.append(open);
 
   if (needsPerson(account)) {
@@ -270,8 +287,7 @@ function accountRow(account: HubAccount, prov: ProviderDef, several: boolean): H
     go.onclick = () => void doSwitch(prov.id, account, name);
     row.append(go);
   }
-  const order = !account.turn ? "" : account.active ? t("row.now") : several ? t("row.turn", { n: account.turn }) : "";
-  withTip(row, open, key, ...accountDetail(account, prov, order));
+  withTip(row, open, key, ...accountDetail(account, prov, key));
   return row;
 }
 
@@ -289,8 +305,8 @@ function banner(text: string, more = "", ...ways: HTMLElement[]): HTMLElement {
 function hubBanner(error: string): HTMLElement {
   const reason = translateBackendError(error);
   const said = hubNotice(error, hasHubData() ? currentSnapshot?.fetchedAt : null);
-  const [line, ...rest] = said ? [said.line] : reason.split(/(?<=\.)\s/);
-  const more = said ? `${said.more} ${reason}` : rest.join(" ");
+  const [line, ...rest] = said ? [said] : reason.split(/(?<=\.)\s/);
+  const more = said ? reason : rest.join(" ");
   if (error === "err:no_auth_key") return banner(line, more);
   const open = el("button", "way", t("way.open"));
   open.type = "button";
@@ -300,7 +316,7 @@ function hubBanner(error: string): HTMLElement {
 
 function renderDetail(prov: ProviderDef | undefined): void {
   const root = byId<HTMLElement>("view-main");
-  redraw(root, () => drawDetail(root, prov));
+  if (!isEnteringEnd()) redraw(root, () => drawDetail(root, prov));
 }
 
 function drawDetail(root: HTMLElement, prov: ProviderDef | undefined): void {
@@ -415,7 +431,7 @@ function renderMain(): void {
     const selected = resolveSelection(ordered);
     renderRail(ordered, selected);
     if (!settingsOpen && tab === "accounts") renderDetail(selected);
-    if (!settingsOpen && tab === "coupons") renderCoupons(currentSnapshot, openAccountsPage);
+    if (!settingsOpen && tab === "coupons") renderCoupons(currentSnapshot, openAccountsPage, showAccount);
   }
 
   const readAt = hasHubData() && currentSnapshot?.fetchedAt ? new Date(currentSnapshot.fetchedAt) : null;
@@ -550,8 +566,9 @@ byId<HTMLButtonElement>("btn-open-adv").onclick = () => {
   openExternalUrl(`${hubBaseUrl()}/#advanced`).catch(() => {});
 };
 
-async function rereadPrograms(): Promise<void> {
-  await readPrograms();
+/** What this computer keeps: the programs' settings and the ends of the subscriptions. */
+async function rereadHere(): Promise<void> {
+  await Promise.all([readPrograms(), readEnds()]);
   renderMain();
 }
 
@@ -563,11 +580,11 @@ async function init(): Promise<void> {
     if (snap.fetchedAt !== currentSnapshot?.fetchedAt) notice = "";
     currentSnapshot = snap;
     renderMain();
-    void rereadPrograms();
+    void rereadHere();
   });
   // The window comes to the front each time it is opened.
-  window.addEventListener("focus", () => void rereadPrograms());
-  const [st] = await Promise.all([getState(), readPrograms()]);
+  window.addEventListener("focus", () => void rereadHere());
+  const [st] = await Promise.all([getState(), readPrograms(), readEnds()]);
   currentConfig = st.config;
   currentSnapshot = st.snapshot;
   await setLocale(currentConfig?.language || "auto");

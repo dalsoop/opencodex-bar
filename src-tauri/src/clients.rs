@@ -4,11 +4,11 @@
 //! Each program is told by its own settings file. This module reads what those files say and changes only the few keys
 //! that decide it. Every other byte of the file stays, and nothing that is or prints a key is shown or logged.
 
+use crate::file;
 use crate::hub::{config_path, AppConfig};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -475,29 +475,8 @@ fn save(path: &Path, was: &str, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Writes beside the file and renames, so that a reader finds the old text or the new one and never a part.
 fn replace(path: &Path, text: &str) -> Result<(), String> {
-    let file_name = path.file_name().and_then(|n| n.to_str()).ok_or("err:client:unreadable")?;
-    let beside = path.with_file_name(format!(".{file_name}.{}.tmp", std::process::id()));
-    let written = (|| {
-        let mut new = fs::OpenOptions::new();
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
-        let mut file = new.write(true).create(true).truncate(true).open(&beside)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = fs::metadata(path).map(|m| m.permissions().mode()).unwrap_or(0o600);
-            file.set_permissions(fs::Permissions::from_mode(mode))?;
-        }
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        fs::rename(&beside, path)
-    })();
-    written.map_err(|e: std::io::Error| {
-        let _ = fs::remove_file(&beside);
-        format!("err:client:not_written:{:?}", e.kind())
-    })
+    file::replace(path, text).map_err(|e| format!("err:client:not_written:{:?}", e.kind()))
 }
 
 #[cfg(test)]

@@ -2,12 +2,15 @@
 mod cli;
 #[cfg(desktop)]
 mod clients;
+mod ends;
+mod file;
 #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
 mod gujo;
 mod hub;
 #[cfg(desktop)]
 mod tray_icon;
 
+use ends::Ends;
 use hub::{
     fetch_hub_snapshot, load_config, resolve_creds, save_from_window, switch_hub_account, AppConfig,
     HubSnapshot, MapWish, ResolvedCreds,
@@ -418,6 +421,23 @@ async fn update_config(
     Ok(refresh_inner(&app, &state, false).await)
 }
 
+fn ends_file() -> std::path::PathBuf {
+    hub::config_path().with_file_name("ends.json")
+}
+
+/// When the subscriptions end, as entered here.
+#[tauri::command]
+async fn subscription_ends() -> Result<Ends, String> {
+    ends::read(&ends_file())
+}
+
+#[tauri::command]
+async fn change_subscription_end(state: State<'_, AppState>, own_id: String, change: ends::Change) -> Result<Ends, String> {
+    // One change after the other: each writes the whole file.
+    let _changing = state.lock().await;
+    ends::change(&ends_file(), &own_id, change, chrono::Local::now().date_naive())
+}
+
 // Claude Code and Codex run on a computer: a phone has neither, and the window leaves their tab out.
 #[cfg(mobile)]
 #[tauri::command]
@@ -728,6 +748,8 @@ pub fn run() {
             client_states,
             change_client,
             change_model_map,
+            subscription_ends,
+            change_subscription_end,
         ]);
 
     #[cfg(desktop)]

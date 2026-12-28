@@ -5,6 +5,9 @@ import type { ProviderId } from "./types";
 export const TICKET_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.2c0-.7.5-1.2 1.2-1.2h9.6c.7 0 1.2.5 1.2 1.2v1.3a1.5 1.5 0 000 3v1.3c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2V9.5a1.5 1.5 0 000-3z"/><path d="M9.8 4.6v6.8" stroke-dasharray="1.4 1.4"/></svg>';
 
+export const CALENDAR_SVG =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 3.6h9.6c.7 0 1.2.5 1.2 1.2v7.4c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2V4.8c0-.7.5-1.2 1.2-1.2z"/><path d="M2 6.8h12M5.2 2.2v2.4M10.8 2.2v2.4"/></svg>';
+
 export function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
   if (!el) throw new Error(`Missing element #${id}`);
@@ -52,7 +55,11 @@ export function redraw(root: HTMLElement, draw: () => void): void {
   const key = at instanceof HTMLElement && root.contains(at) ? at.dataset.key : undefined;
   root.innerHTML = "";
   draw();
-  if (key) root.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  if (!key) return;
+  const back = (): void => root.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  back();
+  // What stands in the detail of a row takes the keyboard only once that is shown again, with the next frame.
+  requestAnimationFrame(back);
 }
 
 /** A meter of the used share, in the `--brand` of what it stands in. A little use still shows; none stays empty. */

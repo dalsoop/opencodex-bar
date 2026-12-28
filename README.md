@@ -28,12 +28,12 @@
 
 ## Three tabs
 
-- **Accounts**: one line per account, in the order in which OpenCodex uses them: the one in use, the next ones, then those that come back later, the paused ones last. Point at a line, or go to it with the keyboard, for every quota, its reset and the reason of a block.
-- **Programs**: whether Claude Code and Codex on this computer go through OpenCodex or straight to their own provider, and which model answers. When an account is refused, all accounts are used up or OpenCodex is down, the tab says so and offers the way on. Every change asks first and can be undone.
-- **Coupons**: the usage resets of all accounts, the one that expires first at the top.
+- **Accounts**: one line per account, in the order in which OpenCodex uses them: the one in use, the next ones, then those that come back later, the paused ones last. Point at a line, or go to it with the keyboard, for every quota, its reset and the reason of a block. Click it to enter or change the day on which the subscription ends, and to open the provider's page of that subscription. The day is kept on this computer only.
+- **Programs**: whether Claude Code and Codex on this computer go through OpenCodex or straight to their own provider, and which model answers. When an account is refused, all accounts are used up or OpenCodex is down, the tab says so. Every change asks first and can be undone.
+- **Coupons**: the usage resets of all accounts, the one that expires first at the top, and below them the subscription ends you entered, the soonest first.
 
 <p align="center">
-  <img src='docs/screenshots/popover-programs.png' alt='The Programs tab with all Claude accounts used up: it offers to go on with another model' width='560' />
+  <img src='docs/screenshots/popover-programs.png' alt='The Programs tab with all Claude accounts used up: what is blocked, the first reset and the models to choose from' width='560' />
 </p>
 
 Switching a program changes only the few keys of its own settings file that decide the connection and the model. Everything else in the file stays as it is, byte for byte, and no key is shown or copied.
