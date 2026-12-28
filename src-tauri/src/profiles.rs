@@ -70,7 +70,7 @@ struct Answer {
 
 /// The helper starts ego lite when it does not run.
 fn ask(helper: &Path, script: &str) -> Option<String> {
-    let mut run = Command::new(helper).args(["nodejs", "-e", script]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut run = Command::new(helper).args(["nodejs", "-e", script]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
     let end = Instant::now() + Duration::from_secs(20);
     while run.try_wait().ok()?.is_none() {
         if Instant::now() > end {
@@ -80,7 +80,9 @@ fn ask(helper: &Path, script: &str) -> Option<String> {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    answer(&String::from_utf8_lossy(&run.wait_with_output().ok()?.stdout))
+    let said = run.wait_with_output().ok()?;
+    // This version writes everything a script says to the error stream.
+    answer(&String::from_utf8_lossy(&[said.stdout, b"\n".to_vec(), said.stderr].concat()))
 }
 
 /// Notices of the helper stand around the answer.
@@ -192,7 +194,7 @@ mod tests {
         assert_eq!(says(r#"echo '{"profile":"Profile 3"}'"#), "Profile 3");
         assert_eq!(says(r#"echo '{"profile":"Profile 3"}'"#), "Profile 3");
         assert!(fs::read_to_string(at.join("asked")).unwrap().contains(r#"known = "Profile 3""#));
-        assert_eq!(says(r#"echo '{"profile":"Profile 7"}'"#), "Profile 7");
+        assert_eq!(says(r#"echo '{"profile":"Profile 7"}' >&2"#), "Profile 7", "the helper answers on its error stream");
         assert_eq!(says("exit 1"), "Profile 7", "a helper that fails does not cost the profile");
         fs::remove_file(&kept).unwrap();
         assert_eq!(says("exit 1"), "OpenCodex Bar 01234567");
