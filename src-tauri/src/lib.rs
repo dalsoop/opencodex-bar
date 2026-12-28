@@ -11,7 +11,7 @@ use hub::{
     HubSnapshot, ResolvedCreds,
 };
 #[cfg(desktop)]
-use hub::Flag;
+use hub::{Flag, Out};
 #[cfg(desktop)]
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -188,28 +188,75 @@ fn provider_display_name(pid: &str) -> String {
 fn update_tray(_app: &AppHandle, _cfg: &AppConfig, _snap: Option<&HubSnapshot>) {}
 
 #[cfg(desktop)]
+struct TrayWords {
+    used: &'static str,
+    reauth: &'static str,
+    refused: &'static str,
+    used_up: &'static str,
+    none: &'static str,
+    first: &'static str,
+    out: &'static str,
+}
+
+/// The clock time, with the day when that is not today.
+#[cfg(desktop)]
+fn local_time(ms: i64) -> String {
+    let Some(at) = chrono::DateTime::from_timestamp_millis(ms) else {
+        return String::new();
+    };
+    let at = at.with_timezone(&chrono::Local);
+    let today = at.date_naive() == chrono::Local::now().date_naive();
+    at.format(if today { "%H:%M" } else { "%-m/%-d %H:%M" }).to_string()
+}
+
+#[cfg(desktop)]
+fn out_sentence(name: &str, out: &Out, words: &TrayWords) -> String {
+    let what = if out.used_up { words.used_up } else { words.none };
+    match out.back_at {
+        Some(at) => format!("{} {}, {}", name, what, words.first.replace("{}", &local_time(at))),
+        None => format!("{} {}", name, what),
+    }
+}
+
+#[cfg(desktop)]
 fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
     let mut slots = Vec::new();
     let mut tip_parts = Vec::new();
-    let tip_words = match resolve_lang(&cfg.language) {
-        "ko" => ("{}% 사용", "재로그인 필요"),
-        _ => ("{}% used", "Sign-in needed"),
+    let mut out_parts = Vec::new();
+    let words = match resolve_lang(&cfg.language) {
+        "ko" => TrayWords {
+            used: "{}% 사용", reauth: "재로그인 필요", refused: "요청 거부됨", used_up: "모두 사용함",
+            none: "사용 가능한 계정 없음", first: "가장 빠른 초기화 {}", out: "사용 불가",
+        },
+        _ => TrayWords {
+            used: "{}% used", reauth: "Sign-in needed", refused: "Requests refused", used_up: "all used up",
+            none: "no usable account", first: "first reset {}", out: "out",
+        },
     };
     for pid in &cfg.pinned {
         let accs = snap.and_then(|s| s.providers.get(pid)).map(|v| v.as_slice()).unwrap_or(&[]);
         let usable = accs.iter().filter(|a| a.usable).count();
         let active = accs.iter().find(|a| a.active).or_else(|| accs.first());
         let used = active.and_then(|a| a.used_percent);
-        let reauth = active.is_some_and(|a| a.flag == Flag::Reauth);
+        let blocked = active.map(|a| a.flag).filter(|f| matches!(f, Flag::Reauth | Flag::Refused));
+        let out = snap.and_then(|s| s.out.get(pid));
         if snap.is_some() {
             let share = match used {
-                _ if reauth => tip_words.1.to_string(),
-                Some(p) => tip_words.0.replace("{}", &p.round().to_string()),
+                _ if blocked == Some(Flag::Reauth) => words.reauth.to_string(),
+                _ if blocked.is_some() => words.refused.to_string(),
+                Some(p) => words.used.replace("{}", &p.round().to_string()),
                 None => "–".to_string(),
             };
-            tip_parts.push(format!("{} {} ({}/{})", provider_display_name(pid), share, usable, accs.len()));
+            let name = provider_display_name(pid);
+            tip_parts.push(match out {
+                Some(out) => out_sentence(&name, out, &words),
+                None => format!("{} {} ({}/{})", name, share, usable, accs.len()),
+            });
+            if let Some(out) = out {
+                out_parts.push(format!("{} {}", name, out.back_at.map_or(words.out.to_string(), local_time)));
+            }
         }
-        slots.push(BarSlot { used_percent: used, needs_reauth: reauth, usable_count: usable, brand_rgb: brand_rgb(pid) });
+        slots.push(BarSlot { used_percent: used, blocked: blocked.is_some(), all_out: out.is_some(), usable_count: usable, brand_rgb: brand_rgb(pid) });
     }
     let stale = snap.map(|s| s.error.is_some()).unwrap_or(true);
     let img = render_tray_image(&slots, stale);
@@ -221,6 +268,8 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
             format!("GUJO OpenCodex Bar — {}", tip_parts.join(" · "))
         };
         let _ = tray.set_tooltip(Some(tooltip));
+        // Beside the icon only while a pinned provider has no account left: which one, and from when it goes on.
+        let _ = tray.set_title(Some(out_parts.join(" · ")).filter(|title| !title.is_empty()));
     }
 }
 
@@ -317,7 +366,13 @@ async fn switch_account(
     let creds = creds.ok_or_else(|| "err:no_auth_key".to_string())?;
     switch_hub_account(&cfg, &creds, &provider, &id_suffix).await?;
     state.lock().await.outdate_running();
-    Ok(refresh_inner(&app, &state, false).await)
+    let snap = refresh_inner(&app, &state, false).await;
+    // Read back: only what the Hub now names as active counts as switched.
+    let active = snap.providers.get(&provider).is_some_and(|accs| accs.iter().any(|a| a.active && a.id_suffix == id_suffix));
+    if snap.error.is_none() && !active {
+        return Err("err:switch_failed:409:not_taken_over".to_string());
+    }
+    Ok(snap)
 }
 
 #[tauri::command]
@@ -687,7 +742,8 @@ pub fn run() {
                     .iter()
                     .map(|p| BarSlot {
                         used_percent: None,
-                        needs_reauth: false,
+                        blocked: false,
+                        all_out: false,
                         usable_count: 0,
                         brand_rgb: brand_rgb(p),
                     })
@@ -786,6 +842,7 @@ mod reading_tests {
             fetched_at: at.into(),
             auth_source: "manual".into(),
             providers: Default::default(),
+            out: Default::default(),
             error: error.map(str::to_string),
         }
     }

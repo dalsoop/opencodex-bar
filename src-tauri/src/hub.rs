@@ -53,12 +53,18 @@ impl Default for AppConfig {
     }
 }
 
+/// What opencodex sends and this app does not calculate with. It goes on to the window as it is, so a new field is
+/// never lost on the way there.
+type More = serde_json::Map<String, serde_json::Value>;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomWindow {
     pub label: Option<String>,
     pub percent: Option<f64>,
     pub reset_at: Option<i64>,
+    #[serde(flatten)]
+    pub more: More,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,6 +84,8 @@ pub struct AccountQuota {
     pub reset_credit_expiries: Vec<i64>,
     #[serde(default)]
     pub custom_windows: Vec<CustomWindow>,
+    #[serde(flatten)]
+    pub more: More,
     pub updated_at: Option<i64>,
 }
 
@@ -109,6 +117,25 @@ pub struct HubAccount {
     #[serde(default)]
     pub usable: bool,
     pub used_percent: Option<f64>,
+    /// When an account that is used up or rate limited may go on (ms since epoch), as far as that is known.
+    #[serde(default)]
+    pub back_at: Option<i64>,
+    pub refused: Option<Refused>,
+    #[serde(flatten)]
+    pub more: More,
+}
+
+/// The provider refuses this account's requests for a model family, by the Hub's request record. The Hub itself calls
+/// such an account healthy.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Refused {
+    pub model: String,
+    pub since: i64,
+    /// Another model family that went through since.
+    pub passes: Option<String>,
+    #[serde(flatten)]
+    pub more: More,
 }
 
 /// An account's state, under the names and by the rules of opencodex's account table
@@ -121,6 +148,7 @@ pub enum Flag {
     Paused,
     Verify,
     Reauth,
+    Refused,
     RateLimited,
     QuotaLimited,
     QuotaExhausted,
@@ -135,7 +163,19 @@ pub struct HubSnapshot {
     pub fetched_at: String,
     pub auth_source: String,
     pub providers: HashMap<String, Vec<HubAccount>>,
+    /// The providers of which no account can go on.
+    #[serde(default)]
+    pub out: HashMap<String, Out>,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Out {
+    /// Every account is used up or rate limited, and none has another trouble.
+    pub used_up: bool,
+    /// When the first account is back (ms since epoch), as far as that is known.
+    pub back_at: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -346,7 +386,7 @@ pub fn resolve_creds(cfg: &AppConfig) -> Option<ResolvedCreds> {
     try_sops_creds(cfg)
 }
 
-fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>) -> HashMap<String, Vec<HubAccount>> {
+fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>, now_ms: i64) -> HashMap<String, Vec<HubAccount>> {
     for accs in raw.values_mut() {
         for a in accs.iter_mut() {
             if a.id_suffix.is_empty() && !a.id.is_empty() {
@@ -356,7 +396,12 @@ fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>) -> HashMap<Stri
             }
             // Never retain full upstream account ID in memory/UI
             a.id.clear();
-            a.flag = flag(a, chrono::Utc::now().timestamp_millis());
+            if let Some(row) = a.more.get_mut("hub").and_then(|row| row.as_object_mut()) {
+                row.remove("id");
+                row.remove("slotId");
+            }
+            a.flag = flag(a, now_ms);
+            a.back_at = back_at(a, now_ms);
             a.usable = matches!(a.flag, Flag::Ok | Flag::Warning | Flag::Stale);
             a.used_percent = a.quota.as_ref().and_then(headline);
         }
@@ -371,6 +416,9 @@ struct RawHubResponse {
 
 /// Address of the accounts read. `force` asks the Hub to read the providers again instead of
 /// answering from what it holds; only a person's refresh sends it, never the poll.
+/// Longer than the Hub gives a provider that does not answer: the accounts must show then too.
+const HUB_TIMEOUT: Duration = Duration::from_secs(25);
+
 fn hub_accounts_url(hub_base: &str, force: bool) -> String {
     let base = format!("{}/v1/hub-accounts", hub_base.trim_end_matches('/'));
     if force {
@@ -399,6 +447,7 @@ pub async fn fetch_hub_snapshot(
                     fetched_at: now_iso,
                     auth_source: "none".to_string(),
                     providers: HashMap::new(),
+                    out: HashMap::new(),
                     error: Some("err:no_auth_key".to_string()),
                 };
             }
@@ -407,7 +456,7 @@ pub async fn fetch_hub_snapshot(
 
     let url = hub_accounts_url(&cfg.hub_base, force);
     let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(12))
+        .timeout(HUB_TIMEOUT)
         .user_agent("opencodex-bar/0.1")
         .build()
     {
@@ -417,6 +466,7 @@ pub async fn fetch_hub_snapshot(
                 fetched_at: now_iso,
                 auth_source: creds.source.clone(),
                 providers: HashMap::new(),
+                out: HashMap::new(),
                 error: Some(e.to_string()),
             };
         }
@@ -434,16 +484,21 @@ pub async fn fetch_hub_snapshot(
 
     match req.send().await {
         Ok(resp) if resp.status().is_success() => match resp.json::<RawHubResponse>().await {
-            Ok(parsed) => HubSnapshot {
-                fetched_at: now_iso,
-                auth_source: creds.source.clone(),
-                providers: normalize_accounts(parsed.providers),
-                error: None,
-            },
+            Ok(parsed) => {
+                let providers = normalize_accounts(parsed.providers, chrono::Utc::now().timestamp_millis());
+                HubSnapshot {
+                    fetched_at: now_iso,
+                    auth_source: creds.source.clone(),
+                    out: providers.iter().filter_map(|(id, accs)| Some((id.clone(), all_out(accs)?))).collect(),
+                    providers,
+                    error: None,
+                }
+            }
             Err(e) => HubSnapshot {
                 fetched_at: now_iso,
                 auth_source: creds.source.clone(),
                 providers: HashMap::new(),
+                out: HashMap::new(),
                 error: Some(format!("err:json_parse:{}", e)),
             },
         },
@@ -451,12 +506,14 @@ pub async fn fetch_hub_snapshot(
             fetched_at: now_iso,
             auth_source: creds.source.clone(),
             providers: HashMap::new(),
+            out: HashMap::new(),
             error: Some(format!("err:http:{}", resp.status().as_u16())),
         },
         Err(e) => HubSnapshot {
             fetched_at: now_iso,
             auth_source: creds.source.clone(),
             providers: HashMap::new(),
+            out: HashMap::new(),
             error: Some(format!("err:connect:{}", e)),
         },
     }
@@ -470,7 +527,7 @@ pub async fn switch_hub_account(
 ) -> Result<(), String> {
     let url = format!("{}/v1/hub-accounts/switch", cfg.hub_base.trim_end_matches('/'));
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(12))
+        .timeout(HUB_TIMEOUT)
         .user_agent("opencodex-bar/0.1")
         .build()
         .map_err(|e| e.to_string())?;
@@ -487,8 +544,10 @@ pub async fn switch_hub_account(
     }
 
     let resp = req.send().await.map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("err:switch_failed:{}", resp.status().as_u16()));
+    let status = resp.status();
+    if !status.is_success() {
+        let body: serde_json::Value = resp.json().await.unwrap_or_default();
+        return Err(format!("err:switch_failed:{}:{}", status.as_u16(), body["error"].as_str().unwrap_or_default()));
     }
     Ok(())
 }
@@ -496,10 +555,23 @@ pub async fn switch_hub_account(
 /// opencodex's pools of windows with a name of their own (`QUOTA_POOLS`), by the label of their 5-hour window.
 const POOLS: [&str; 3] = ["Gem", "Cla", "Argon"];
 
+/// Codex gives its times in seconds.
+fn epoch_ms(at: i64) -> i64 {
+    if at < 100_000_000_000 { at * 1000 } else { at }
+}
+
+/// The measured windows of a named pool: its 5-hour window and its week.
+fn pool_windows<'a>(q: &'a AccountQuota, pool: &'a str) -> impl Iterator<Item = &'a CustomWindow> {
+    q.custom_windows.iter().filter(move |w| {
+        let label = w.label.as_deref().unwrap_or("");
+        w.percent.is_some() && (label == pool || label.strip_suffix(" (Weekly)") == Some(pool))
+    })
+}
+
 /// A window at 100 % that has not reset yet: `Some(true)` when its reset time is known.
 fn full(percent: Option<f64>, reset_at: Option<i64>, now_ms: i64) -> Option<bool> {
     percent.filter(|p| *p >= 100.0)?;
-    match reset_at.map(|at| if at < 100_000_000_000 { at * 1000 } else { at }) {
+    match reset_at.map(epoch_ms) {
         Some(at) if at <= now_ms => None,
         at => Some(at.is_some()),
     }
@@ -522,11 +594,7 @@ fn quota_flag(q: &AccountQuota, now_ms: i64) -> Option<Flag> {
     let pools: Vec<Option<bool>> = POOLS
         .iter()
         .filter_map(|pool| {
-            let of_pool = |w: &&CustomWindow| {
-                let label = w.label.as_deref().unwrap_or("");
-                w.percent.is_some() && (label == *pool || label.strip_suffix(" (Weekly)") == Some(pool))
-            };
-            let windows: Vec<_> = q.custom_windows.iter().filter(of_pool).collect();
+            let windows: Vec<_> = pool_windows(q, pool).collect();
             (!windows.is_empty())
                 .then(|| windows.iter().filter_map(|w| full(w.percent, w.reset_at, now_ms)).max())
         })
@@ -544,12 +612,17 @@ fn flag(a: &HubAccount, now_ms: i64) -> Flag {
         "Verification required" => return Flag::Verify,
         "Reauthentication required" | "Account suspended" => return Flag::Reauth,
         _ if a.needs_reauth => return Flag::Reauth,
+        _ if a.refused.is_some() => return Flag::Refused,
+        _ => {}
+    }
+    // The Hub holds a used-up account as "Rate limited" too: a full window says more.
+    if let Some(flag) = a.quota.as_ref().and_then(|q| quota_flag(q, now_ms)) {
+        return flag;
+    }
+    match health {
         "Rate limited" => return Flag::RateLimited,
         "Quota limited" => return Flag::QuotaLimited,
         _ => {}
-    }
-    if let Some(flag) = a.quota.as_ref().and_then(|q| quota_flag(q, now_ms)) {
-        return flag;
     }
     if health != "Healthy" || (a.quota_failure.is_some() && a.quota.is_some()) {
         return Flag::Warning;
@@ -558,6 +631,38 @@ fn flag(a: &HubAccount, now_ms: i64) -> Flag {
         return Flag::Stale;
     }
     Flag::Ok
+}
+
+/// When the full windows of a quota have reset: the last of the whole account, or of the first named pool to be free again.
+fn quota_back_at(q: &AccountQuota, now_ms: i64) -> Option<i64> {
+    let last = |windows: &mut dyn Iterator<Item = (Option<f64>, Option<i64>)>| -> Option<i64> {
+        let ends: Vec<Option<i64>> = windows
+            .filter(|(percent, reset)| full(*percent, *reset, now_ms).is_some())
+            .map(|(_, reset)| reset.map(epoch_ms))
+            .collect();
+        ends.into_iter().collect::<Option<Vec<i64>>>()?.into_iter().max()
+    };
+    last(&mut [(q.weekly_percent, q.weekly_reset_at), (q.monthly_percent, q.monthly_reset_at), (q.five_hour_percent, q.five_hour_reset_at)].into_iter())
+        .or_else(|| POOLS.iter().filter_map(|pool| last(&mut pool_windows(q, pool).map(|w| (w.percent, w.reset_at)))).min())
+}
+
+fn back_at(a: &HubAccount, now_ms: i64) -> Option<i64> {
+    if !USED_UP.contains(&a.flag) {
+        return None;
+    }
+    let until = a.more.get("hub").and_then(|row| row["health"]["until"].as_str());
+    let until = until.and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.timestamp_millis());
+    until.max(a.quota.as_ref().and_then(|q| quota_back_at(q, now_ms))).filter(|at| *at > now_ms)
+}
+
+/// The states that end by themselves.
+const USED_UP: [Flag; 4] = [Flag::RateLimited, Flag::QuotaLimited, Flag::QuotaExhausted, Flag::QuotaFull];
+
+fn all_out(accs: &[HubAccount]) -> Option<Out> {
+    (!accs.is_empty() && !accs.iter().any(|a| a.usable)).then(|| Out {
+        used_up: accs.iter().all(|a| USED_UP.contains(&a.flag)),
+        back_at: accs.iter().filter_map(|a| a.back_at).min(),
+    })
 }
 
 /// The one share that stands for an account, chosen as in opencodex's header (`pickHeadline`):
@@ -582,6 +687,7 @@ impl HubSnapshot {
     pub fn or_last(mut self, last: Option<&HubSnapshot>) -> Self {
         if let (Some(_), Some(last)) = (&self.error, last) {
             self.providers = last.providers.clone();
+            self.out = last.out.clone();
             self.fetched_at = last.fetched_at.clone();
         }
         self
@@ -597,9 +703,7 @@ mod account_tests {
     /// An account as the Hub sends it, as the window receives it.
     fn account(json: serde_json::Value) -> HubAccount {
         let raw = HashMap::from([("p".to_string(), vec![serde_json::from_value(json).unwrap()])]);
-        let mut a = normalize_accounts(raw).remove("p").unwrap().remove(0);
-        a.flag = flag(&a, NOW);
-        a
+        normalize_accounts(raw, NOW).remove("p").unwrap().remove(0)
     }
 
     fn quota(json: serde_json::Value) -> HubAccount {
@@ -647,10 +751,63 @@ mod account_tests {
         };
         assert_eq!(with(serde_json::json!({"paused": true, "needsReauth": true})), Flag::Paused);
         assert_eq!(with(serde_json::json!({"needsReauth": true, "health": "Refresh failed"})), Flag::Reauth);
-        assert_eq!(with(serde_json::json!({"health": "Rate limited"})), Flag::RateLimited);
+        assert_eq!(with(serde_json::json!({"health": "Rate limited"})), Flag::QuotaFull);
+        assert_eq!(with(serde_json::json!({"health": "Rate limited", "quota": {"weeklyPercent": 60}})), Flag::RateLimited);
+        assert_eq!(with(serde_json::json!({"quota": {"weeklyPercent": 97}, "refused": {"model": "opus", "since": 1}})), Flag::Refused);
         assert_eq!(with(serde_json::json!({"quota": {"weeklyPercent": 5}, "quotaFailure": "rate_limited"})), Flag::Warning);
         assert_eq!(with(serde_json::json!({"quota": null, "quotaUnavailable": true})), Flag::Stale);
         assert_eq!(with(serde_json::json!({"quota": null})), Flag::Ok);
+    }
+
+    /// The document of the Hub's reader for recorded answers of opencodex with invented accounts.
+    const RECORDED: &str = include_str!("../../ui/test/hub-accounts.json");
+
+    fn recorded() -> (serde_json::Value, HashMap<String, Vec<HubAccount>>) {
+        let document: serde_json::Value = serde_json::from_str(RECORDED).unwrap();
+        let raw: RawHubResponse = serde_json::from_value(document.clone()).unwrap();
+        (document["providers"].clone(), normalize_accounts(raw.providers, 1_795_842_000_000))
+    }
+
+    /// The fields of `given` that `shown` lacks or changed; a null says nothing.
+    fn lost(given: &serde_json::Value, shown: &serde_json::Value, at: String, found: &mut Vec<String>) {
+        match given {
+            serde_json::Value::Null => {}
+            serde_json::Value::Object(fields) => fields.iter().for_each(|(k, v)| lost(v, &shown[k], format!("{at}.{k}"), found)),
+            serde_json::Value::Array(items) => items.iter().enumerate().for_each(|(i, v)| lost(v, &shown[i], format!("{at}[{i}]"), found)),
+            _ if given.as_f64().is_some() && given.as_f64() == shown.as_f64() => {}
+            _ if given != shown => found.push(at),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn everything_the_reader_sends_reaches_the_window_but_the_account_ids() {
+        let (given, shown) = recorded();
+        let mut found = Vec::new();
+        lost(&given, &serde_json::to_value(shown).unwrap(), String::new(), &mut found);
+        found.retain(|at| !(at.ends_with(".id") || at.ends_with(".hub.slotId")));
+        assert_eq!(found, Vec::<String>::new());
+    }
+
+    #[test]
+    fn all_accounts_out_each_for_its_own_reason() {
+        let claude = &recorded().1["anthropic"];
+        let states: Vec<_> = claude.iter().map(|a| (a.flag, a.back_at)).collect();
+        assert_eq!(states, [(Flag::QuotaExhausted, Some(1_795_853_400_000)), (Flag::Paused, None), (Flag::Refused, None)]);
+        assert_eq!(all_out(claude), Some(Out { used_up: false, back_at: Some(1_795_853_400_000) }));
+        assert_eq!(all_out(&claude[..1]).map(|o| o.used_up), Some(true));
+        assert_eq!(all_out(&recorded().1["cursor"]), None);
+        assert_eq!(all_out(&[]), None);
+    }
+
+    #[test]
+    fn a_used_up_account_is_back_when_its_last_full_window_has_reset() {
+        let back = |json| quota(json).back_at;
+        assert_eq!(back(serde_json::json!({"fiveHourPercent": 100, "fiveHourResetAt": NOW + 5, "weeklyPercent": 100, "weeklyResetAt": NOW + 9})), Some(NOW + 9));
+        assert_eq!(back(serde_json::json!({"fiveHourPercent": 100, "fiveHourResetAt": NOW + 5, "weeklyPercent": 100})), None);
+        assert_eq!(back(serde_json::json!({"weeklyPercent": 60, "weeklyResetAt": NOW + 9})), None);
+        // Named pools: usable again with the first of them.
+        assert_eq!(back(serde_json::json!({"customWindows": [{"label": "Gem", "percent": 100, "resetAt": NOW + 9}, {"label": "Cla", "percent": 100, "resetAt": NOW + 5}]})), Some(NOW + 5));
     }
 
     #[test]
@@ -659,6 +816,7 @@ mod account_tests {
             fetched_at: at.into(),
             auth_source: "manual".into(),
             providers: HashMap::from([("xai".to_string(), vec![quota(serde_json::json!({})); accounts])]),
+            out: HashMap::new(),
             error: error.map(str::to_string),
         };
         let good = snap("12:00", None, 2);

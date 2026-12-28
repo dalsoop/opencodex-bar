@@ -1,5 +1,4 @@
 {
-  "pws.availableAccounts": "Available accounts",
   "pws.noAccounts": "No accounts are connected yet.",
   "pws.accountsLoading": "Loading accounts…",
   "pws.accountsLoadFailed": "Accounts could not be loaded.",
@@ -12,8 +11,6 @@
   "codexAuth.quotaRefreshFailed": "Failed to refresh quotas",
   "pws.quotaCheckCompleted": "Quota check completed",
   "quotaSummary.updated": "Updated {time}",
-  "quotaSummary.refreshFailed": "Last refresh failed; showing the previous reading",
-  "acctTable.unknownPlan": "Unknown plan",
   "acctTable.fiveHour": "5h",
   "acctTable.weekly": "Week",
   "quota.monthlyLimit": "30-day limit",
@@ -61,5 +58,19 @@
   "codexAuth.resetCreditsAria": "Resets: {count}",
   "anthropicGrant.badgeErrorAria": "Claude usage resets could not be read",
   "anthropicGrant.confirmExpires": "Expires {date}",
-  "grokCoupon.badgeErrorAria": "Grok reset coupons could not be read"
+  "grokCoupon.badgeErrorAria": "Grok reset coupons could not be read",
+  "quotaSummary.credits": "Credits",
+  "anthropicGrant.badgeAria": "{count} Claude usage reset(s)",
+  "grokCoupon.badgeAria": "{count} Grok reset coupon(s)",
+  "anthropicGrant.confirmClears": "Clears: {windows}",
+  "anthropicGrant.clearsFiveHour": "5-hour limit",
+  "anthropicGrant.clearsWeekly": "Weekly limit",
+  "anthropicGrant.clearsOverage": "Extra usage",
+  "anthropicGrant.requiresLimit": "Usable once this account hits a limit",
+  "anthropicGrant.notUsable": "Not usable yet",
+  "accountPause.reason.organizationDisabled": "Organization disabled",
+  "accountPause.reason.permissionDenied": "Account permission denied",
+  "accountPause.reason.subscriptionInactive": "Subscription inactive",
+  "accountPause.reason.subscriptionExpired": "Subscription expired",
+  "accountPause.reason.planDowngraded": "Plan downgraded"
 }

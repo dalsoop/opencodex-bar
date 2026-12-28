@@ -1,18 +1,30 @@
-import { couponText } from "./coupons";
+import { ticketLines } from "./coupons";
 import { getLocale, setLocale, t, translateBackendError } from "./i18n";
 import { getProviderIconSvg } from "./icons";
 import {
   DEFAULT_HUB,
   DEFAULT_PINNED,
-  ago,
+  countdown,
   displayName,
   fmtPlan,
+  headline,
   quotaPools,
   quotaTone,
   resetText,
   resolveProviders,
   type Tone,
 } from "./providers";
+import {
+  accountState,
+  canSwitchTo,
+  hubNotice,
+  isBlocked,
+  isOldReading,
+  providerNotice,
+  readingNote,
+  refreshResult,
+  type Notice,
+} from "./state";
 import {
   getState,
   onSnapshotUpdated,
@@ -26,7 +38,6 @@ import {
   updateConfig,
 } from "./tauri";
 import type {
-  AccountFlag,
   AppConfig,
   HubAccount,
   HubSnapshot,
@@ -39,6 +50,8 @@ let currentConfig: AppConfig | null = null;
 let currentSnapshot: HubSnapshot | null = null;
 let settingsOpen = false;
 let switching = false;
+/** What the last refresh or switch brought, shown in the footer until the next reading. */
+let notice: Notice | null = null;
 /** Provider shown in the detail pane. Set by a rail click, or latched from the first real snapshot. */
 let selectedProviderId: ProviderId | null = null;
 
@@ -47,20 +60,7 @@ const STAR_SVG =
 const TICKET_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.2c0-.7.5-1.2 1.2-1.2h9.6c.7 0 1.2.5 1.2 1.2v1.3a1.5 1.5 0 000 3v1.3c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2V9.5a1.5 1.5 0 000-3z"/><path d="M9.8 4.6v6.8" stroke-dasharray="1.4 1.4"/></svg>';
 
-/** opencodex's colour for each state of an account; the ones it calls usable or merely used up can be switched to. */
-const FLAG_TONE: Record<AccountFlag, Tone> = {
-  ok: "ok",
-  warning: "warn",
-  stale: "off",
-  quotaExhausted: "bad",
-  quotaFull: "warn",
-  rateLimited: "warn",
-  quotaLimited: "warn",
-  verify: "warn",
-  reauth: "warn",
-  paused: "off",
-};
-const SWITCHABLE: ReadonlySet<AccountFlag> = new Set(["ok", "warning", "stale", "quotaExhausted", "quotaFull"]);
+const CHECK_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>';
 
 function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -75,7 +75,11 @@ function el<K extends keyof HTMLElementTagNameMap>(
 ): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
+  // WebKit breaks a line inside "12:49" and after "(", also with `word-break: keep-all`: such a word stays whole.
+  text?.split(/(\S*[:(]\d\S*)/).forEach((part, i) => {
+    const whole = Object.assign(document.createElement("span"), { className: "whole", textContent: part });
+    node.append(i % 2 ? whole : part);
+  });
   return node;
 }
 
@@ -101,10 +105,11 @@ function bar(used: number, tone: Tone, className = ""): HTMLDivElement {
   return track;
 }
 
-/** An account's meter in the provider list. One that needs a sign-in counts as used up; an unknown quota is an empty track. */
-function accountBar(account: HubAccount): HTMLDivElement {
-  const used = account.flag === "reauth" ? 100 : (account.usedPercent ?? 0);
-  return bar(used, account.flag === "paused" ? "off" : quotaTone(used), account.active ? "cur" : "");
+/** An account's meter. One whose requests cannot go through counts as used up; an unknown quota is an empty track. */
+function accountBar(account: HubAccount, className = account.active ? "cur" : ""): HTMLDivElement {
+  const used = account.flag === "reauth" || account.flag === "refused" ? 100 : (account.usedPercent ?? 0);
+  const tone = account.flag === "paused" ? "off" : isBlocked(account) ? accountState(account).tone : quotaTone(used);
+  return bar(used, tone, className);
 }
 
 function fitHeight(): void {
@@ -138,7 +143,7 @@ function resolveSelection(ordered: readonly ProviderDef[]): ProviderDef | undefi
 function selectProvider(id: ProviderId): void {
   selectedProviderId = id;
   settingsOpen = false;
-  setRefreshResult(null);
+  notice = null;
   renderMain();
 }
 
@@ -169,7 +174,7 @@ function renderRail(ordered: readonly ProviderDef[], selected: ProviderDef | und
     );
     // One mini bar per account; a provider without accounts keeps a single empty track.
     const bars = el("div", "ri-bars");
-    if (accs.length) bars.append(...accs.map(accountBar));
+    if (accs.length) bars.append(...accs.map((a) => accountBar(a)));
     else bars.appendChild(bar(0, "off"));
     item.append(top, bars);
 
@@ -193,148 +198,168 @@ function renderRail(ordered: readonly ProviderDef[], selected: ProviderDef | und
   }
 }
 
-async function doSwitch(prov: ProviderId, idSuffix: string): Promise<void> {
+async function doSwitch(prov: ProviderId, account: HubAccount, name: string): Promise<void> {
   if (switching) return;
   switching = true;
+  notice = null;
   renderMain();
-  let failure = "";
   try {
-    currentSnapshot = await switchAccount(prov, idSuffix);
+    currentSnapshot = await switchAccount(prov, account.idSuffix ?? "");
+    notice = currentSnapshot.error ? null : { text: t("notice.switched", { name }), tone: "ok" };
   } catch (e) {
-    failure = translateBackendError(e);
+    notice = { text: translateBackendError(e), tone: "warn" };
   }
   switching = false;
   renderMain();
-  if (failure) byId<HTMLElement>("footer-status").textContent = failure;
 }
-
-/** The providers whose accounts can hold reset tickets in opencodex, with its words for a count it could not read. */
-const TICKET_UNREAD: Readonly<Record<ProviderId, string>> = {
-  anthropic: "anthropicGrant.badgeErrorAria",
-  openai: "coupon.unknown",
-  xai: "grokCoupon.badgeErrorAria",
-};
 
 /**
- * Tickets are used in the Hub dashboard, which asks a person signed in there to confirm, so the line only
- * opens that provider's accounts there, in the app's own dashboard window.
+ * That provider's accounts on opencodex's own page, in the app's dashboard window. Signing in, resuming and using a
+ * reset ticket stay there: it asks the person signed in there to confirm.
  */
-function ticketLine(account: HubAccount, provider: ProviderId): HTMLButtonElement {
-  const line = el("button", account.quota?.resetCredits ? "coupons have" : "coupons");
-  line.type = "button";
-  line.innerHTML = TICKET_SVG;
-  line.append(couponText(account.quota, t(TICKET_UNREAD[provider] ?? "coupon.unknown")));
-  line.title = t("action.useCouponsInDashboard");
-  line.onclick = (ev) => {
-    // The card behind it switches accounts on click.
-    ev.stopPropagation();
-    const route = `providers?${new URLSearchParams({ provider, tab: "accounts" })}`;
-    openDashboard(`${hubBaseUrl()}/#${route}`).catch(() => {});
-  };
-  return line;
+function openAccountsPage(provider: ProviderId): void {
+  const route = `providers?${new URLSearchParams({ provider, tab: "accounts" })}`;
+  openDashboard(`${hubBaseUrl()}/#${route}`).catch(() => {});
 }
 
-function quotaRows(account: HubAccount, provider: ProviderId): HTMLElement[] {
-  return quotaPools(account.quota, provider).map((pool) => {
-    const box = el("div", "pool");
-    if (pool.name) box.appendChild(el("div", "pool-name", pool.name));
-    for (const { label, used, resetAt } of pool.rows) {
-      const row = el("div", "win");
-      const name = el("span", "win-label ell", label);
-      name.title = label;
-      row.append(
-        name,
-        bar(used, quotaTone(used)),
-        el("b", "win-pct", t("quota.usedPercent", { pct: Math.round(used) })),
-        el("span", "win-reset", resetText(resetAt, Boolean(pool.name)))
-      );
-      box.appendChild(row);
-    }
-    return box;
+function wayButton(label: string, provider: ProviderId): HTMLButtonElement {
+  const way = el("button", "way", label);
+  way.type = "button";
+  way.onclick = (ev) => {
+    // The card behind it switches accounts on click.
+    ev.stopPropagation();
+    openAccountsPage(provider);
+  };
+  return way;
+}
+
+function ticketRows(account: HubAccount, provider: ProviderId): HTMLElement[] {
+  return ticketLines(account, provider).map(({ text, have }) => {
+    const line = el("div", have ? "coupons have" : "coupons");
+    line.innerHTML = TICKET_SVG;
+    line.append(el("span", "", text));
+    if (have) line.append(wayButton(t("way.useTicket"), provider));
+    return line;
   });
 }
 
-/** A quota older than this shows when it was read: the Hub does not ask for accounts whose sign-in that could cost. */
-const STALE_AFTER_MS = 10 * 60 * 1000;
-
-/** What opencodex says below an account: no quota, or that or why the last reading failed and how old this one is. */
-function accountNotes(account: HubAccount): string[] {
-  const { quota, quotaFailure } = account;
-  const notes: string[] = [];
-  if (quotaFailure) {
-    const key = `pws.quotaFailure.${quotaFailure}`;
-    notes.push(t(key) === key ? t("pws.accountQuotaUnavailable") : t(key));
-  } else if (!quotaPools(quota).length) {
-    notes.push(t(account.flag === "ok" ? "pws.quotaUnavailable" : "pws.accountQuotaUnavailable"));
+/** The windows beside the one the card's large bar shows. */
+function windowGrid(account: HubAccount, provider: ProviderId, shown: string | undefined): HTMLElement | null {
+  const rows = quotaPools(account.quota, provider).flatMap((pool) =>
+    pool.rows.map((row) => ({ ...row, name: pool.named ? `${pool.name} ${row.label}` : row.label }))
+  );
+  const others = rows.filter((row) => row.name !== shown);
+  if (!others.length) return null;
+  const grid = el("div", "wins");
+  for (const { name, used, resetAt } of others) {
+    const label = el("span", "win-label ell", name);
+    label.title = name;
+    const reset = el("em", "win-reset", countdown(resetAt));
+    reset.title = resetText(resetAt, false);
+    grid.append(label, bar(used, quotaTone(used)), el("b", "win-pct", t("quota.usedPercent", { pct: Math.round(used) })), reset);
   }
-  const readAt = quota?.updatedAt;
-  if (readAt && quotaPools(quota).length && (quotaFailure || Date.now() - readAt > STALE_AFTER_MS)) {
-    notes.push(`${t("pws.stats.quotaUpdated")}: ${ago(readAt)}`);
-  }
-  return notes;
+  return grid;
 }
 
 function renderAccountCard(account: HubAccount, index: number, prov: ProviderDef, several: boolean): HTMLElement {
   const isCur = Boolean(account.active);
-  const idSuffix = account.idSuffix ?? "";
-  const canSwitch = several && !isCur && SWITCHABLE.has(account.flag) && idSuffix.length >= 4;
-  const card = el("div", ["card", isCur ? "cur" : "", canSwitch ? "can" : ""].filter(Boolean).join(" "));
+  const canSwitch = canSwitchTo(account, several);
+  const state = accountState(account);
+  const blocked = isBlocked(account);
+  const old = isOldReading(account);
+  const accountName = displayName(account, index);
+  const card = el("div", ["card", isCur ? "cur" : "", canSwitch ? "can" : "", blocked ? "out" : "", old ? "old" : ""].filter(Boolean).join(" "));
 
   const top = el("div", "card-top");
-  const quotaTrouble = ["reauth", "quotaExhausted", "quotaFull", "quotaLimited", "rateLimited"].includes(account.flag);
-  const dot = el("span", `dot ${quotaTrouble ? "warn" : isCur && account.flag !== "paused" ? "ok" : "off"}`);
+  const dot = el("span", isCur ? "dot on" : "dot");
   dot.setAttribute("aria-hidden", "true");
-  const name = el("span", "card-name ell", displayName(account, index));
-  name.title = account.email ?? name.textContent ?? "";
+  const name = el("span", "card-name ell", accountName);
+  name.title = [account.email ?? accountName, isCur ? t("prov.accountActive") : ""].filter(Boolean).join(" · ");
   top.append(dot, name);
-  if (isCur && account.flag !== "paused") top.append(el("span", "badge active", t("prov.accountActive")));
   const plan = fmtPlan(account.plan);
-  top.append(
-    el("span", "card-sp"),
-    el("span", plan ? "badge ok ell" : "badge", plan || t("acctTable.unknownPlan")),
-    el("span", `flag ${FLAG_TONE[account.flag]}`, t(`acctTable.flag.${account.flag}`))
-  );
-  card.append(top, ...quotaRows(account, prov.id));
+  if (plan) top.append(el("span", "badge ell", plan));
+  top.append(el("span", "card-sp"));
 
-  const foot = el("div", "card-foot");
-  if (prov.id in TICKET_UNREAD) foot.append(ticketLine(account, prov.id));
-  if (canSwitch) {
+  const lead = headline(account, prov.id);
+  if (blocked) {
+    top.append(el("b", `card-pct ${state.tone}`, state.word));
+  } else if (lead) {
+    const pct = el("b", `card-pct num ${quotaTone(lead.used) === "warn" ? "warn" : ""}`, t("quota.usedPercent", { pct: Math.round(lead.used) }));
+    pct.title = lead.label;
+    top.append(pct);
+  } else {
+    top.append(el("b", "card-pct off", t("acctTable.flag.stale")));
+  }
+  if (!blocked && countdown(lead?.resetAt)) {
+    const reset = el("span", "card-reset", countdown(lead?.resetAt));
+    reset.title = resetText(lead?.resetAt, false);
+    top.append(reset);
+  }
+  if (isCur) {
+    const check = svgSpan("check", CHECK_SVG);
+    check.title = t("prov.accountActive");
+    top.append(check);
+  } else if (canSwitch) {
     // A real <button> keeps the switch reachable by Tab / Enter / Space; its click
     // bubbles to the card, so the whole card is the pointer target.
-    const go = el("button", "go", t("prov.accountSwitchTitle"));
+    const go = el("button", "go", t("action.switch"));
     go.type = "button";
-    card.title = t("prov.accountSwitchTitle");
-    card.onclick = () => void doSwitch(prov.id, idSuffix);
-    foot.append(go);
+    go.title = card.title = t("prov.accountSwitchTitle");
+    go.disabled = switching;
+    card.onclick = () => void doSwitch(prov.id, account, accountName);
+    top.append(go);
   }
-  if (foot.childElementCount) card.append(foot);
-  for (const note of accountNotes(account)) card.append(el("p", "card-note", note));
+
+  const main = accountBar(account, "main");
+  if (lead) main.title = lead.label;
+  card.append(top, main);
+  if (state.why) {
+    const why = el("p", `card-why ${state.tone}`, state.why);
+    why.title = account.hub?.pauseEvidence?.message ?? "";
+    why.append(" ", wayButton(state.way, prov.id));
+    card.append(why);
+  }
+  // A blocked account's card says its state in the large bar, so every window has its own row there.
+  const wins = windowGrid(account, prov.id, blocked ? undefined : lead?.label);
+  if (wins) card.append(wins);
+  card.append(...ticketRows(account, prov.id));
+  const note = readingNote(account);
+  if (note) card.append(el("p", "card-note", note));
   return card;
 }
 
+function banner({ text, tone }: Notice, ...more: HTMLElement[]): HTMLElement {
+  const box = el("div", `notice ${tone}`);
+  box.setAttribute("role", "alert");
+  box.append(el("span", "", text), ...more);
+  return box;
+}
+
 function renderDetail(prov: ProviderDef | undefined): void {
-  const top = byId<HTMLElement>("detail-top");
-  const list = byId<HTMLElement>("detail-accounts");
-  top.innerHTML = "";
-  list.innerHTML = "";
+  const root = byId<HTMLElement>("view-main");
+  root.innerHTML = "";
 
   if (currentSnapshot?.error) {
     const reason = translateBackendError(currentSnapshot.error);
-    const banner = el("div", "error-banner", hasHubData() ? t("quotaSummary.refreshFailed") : reason);
-    banner.setAttribute("role", "alert");
-    banner.title = reason;
-    top.appendChild(banner);
+    const box = banner({ text: hubNotice(currentSnapshot.error, hasHubData() ? currentSnapshot.fetchedAt : null) || reason, tone: "warn" });
+    box.title = reason;
+    if (currentSnapshot.error !== "err:no_auth_key") {
+      const open = el("button", "way", t("way.open"));
+      open.type = "button";
+      open.onclick = () => openExternalUrl(`${hubBaseUrl()}/`).catch(() => {});
+      box.append(open);
+    }
+    root.appendChild(box);
   }
   if (!prov) return;
 
   const isPinned = (currentConfig?.pinned ?? []).includes(prov.id);
   const accs = accountsOf(prov.id);
+  const usable = accs.filter((a) => a.usable).length;
   const idrow = el("div", "idrow");
-  idrow.append(
-    providerIcon(prov.id, accs.some((a) => a.usable)),
-    el("span", "id-name ell", prov.title ?? prov.name),
-    el("span", "card-sp")
-  );
+  idrow.append(providerIcon(prov.id, usable > 0), el("span", "id-name ell", prov.title ?? prov.name));
+  if (accs.length) idrow.append(el("span", "id-count", t("status.usableCount", { usable, total: accs.length })));
+  idrow.append(el("span", "card-sp"));
   const star = el("button", isPinned ? "pin-star pinned" : "pin-star");
   star.type = "button";
   star.innerHTML = STAR_SVG;
@@ -346,20 +371,18 @@ function renderDetail(prov: ProviderDef | undefined): void {
     renderMain();
   };
   idrow.append(star);
-  top.appendChild(idrow);
+  root.appendChild(idrow);
 
-  if (accs.length) {
-    list.className = "cards";
-    list.append(...accs.map((account, i) => renderAccountCard(account, i, prov, accs.length > 1)));
+  if (!accs.length) {
+    const missing = !currentSnapshot ? "pws.accountsLoading" : hasHubData() ? "pws.noAccounts" : "pws.accountsLoadFailed";
+    root.appendChild(el("div", "empty", t(missing)));
     return;
   }
-  list.className = "";
-  const missing = !currentSnapshot
-    ? "pws.accountsLoading"
-    : hasHubData()
-      ? "pws.noAccounts"
-      : "pws.accountsLoadFailed";
-  list.appendChild(el("div", "empty", t(missing)));
+  const line = currentSnapshot && providerNotice(prov, currentSnapshot, accs);
+  if (line) root.appendChild(banner(line));
+  const list = el("div", "cards");
+  list.append(...accs.map((account, i) => renderAccountCard(account, i, prov, accs.length > 1)));
+  root.appendChild(list);
 }
 
 function renderMain(): void {
@@ -377,8 +400,10 @@ function renderMain(): void {
   const readAt = hasHubData() && currentSnapshot?.fetchedAt ? new Date(currentSnapshot.fetchedAt) : null;
   const time = readAt?.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit", hour12: false });
   const status = byId<HTMLElement>("footer-status");
-  status.textContent = switching ? t("pws.accountSwitching") : time ? t("quotaSummary.updated", { time }) : "";
-  status.title = readAt?.toLocaleString(getLocale()) ?? "";
+  const read = time ? t("quotaSummary.updated", { time }) : "";
+  status.className = switching ? "" : (notice?.tone ?? "");
+  status.textContent = switching ? t("pws.accountSwitching") : (notice?.text ?? read);
+  status.title = notice?.text ?? readAt?.toLocaleString(getLocale()) ?? "";
   byId<HTMLElement>("auth-source-badge").textContent =
     currentSnapshot?.authSource || t("settings.authAuto");
   fitHeight();
@@ -422,31 +447,23 @@ byId<HTMLButtonElement>("btn-run-wizard").onclick = () => {
   openOnboarding().catch(() => {});
 };
 
-function setRefreshResult(ok: boolean | null): void {
-  const result = byId<HTMLElement>("refresh-result");
-  result.className = ok === false ? "refresh-result warn" : "refresh-result ok";
-  result.textContent = ok === null ? "" : t(ok ? "pws.quotaCheckCompleted" : "codexAuth.quotaRefreshFailed");
-}
-
 byId<HTMLButtonElement>("btn-refresh").onclick = async () => {
   const btn = byId<HTMLButtonElement>("btn-refresh");
   const label = byId<HTMLElement>("refresh-label");
+  const since = Date.now();
   btn.disabled = true;
   label.textContent = t("codexAuth.refreshingQuota");
-  setRefreshResult(null);
-  let ok = false;
+  notice = null;
+  renderMain();
   try {
     currentSnapshot = await refreshNow();
-    renderMain();
-    // As in opencodex: done only when every account shown was read, except those that are paused.
-    const shown = accountsOf(selectedProviderId ?? "");
-    ok = !currentSnapshot.error && !shown.some((a) => a.flag !== "paused" && a.quotaFailure);
+    notice = refreshResult(currentSnapshot, accountsOf(selectedProviderId ?? ""), since);
   } catch {
-    // Said below, in opencodex's words.
+    notice = { text: t("codexAuth.quotaRefreshFailed"), tone: "warn" };
   }
   btn.disabled = false;
   label.textContent = t("codexAuth.refreshQuota");
-  setRefreshResult(ok);
+  renderMain();
 };
 
 byId<HTMLSelectElement>("inp-language").onchange = async (e) => {
@@ -515,10 +532,8 @@ byId<HTMLButtonElement>("btn-open-adv").onclick = () => {
 async function init(): Promise<void> {
   // Listening comes first: the app's own first reading may end at any moment.
   await onSnapshotUpdated((snap) => {
-    // The result of an earlier refresh says nothing about a later reading.
-    if (snap.fetchedAt !== currentSnapshot?.fetchedAt && !byId<HTMLButtonElement>("btn-refresh").disabled) {
-      setRefreshResult(null);
-    }
+    // The result of an earlier refresh or switch says nothing about a later reading.
+    if (snap.fetchedAt !== currentSnapshot?.fetchedAt) notice = null;
     currentSnapshot = snap;
     renderMain();
   });

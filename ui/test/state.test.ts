@@ -1,0 +1,116 @@
+import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
+import { translateBackendError } from "../src/i18n";
+import { headline, quotaPools } from "../src/providers";
+import { accountState, canSwitchTo, hubNotice, isOldReading, providerNotice, readingNote, refreshResult } from "../src/state";
+import type { AccountFlag, HubAccount, HubSnapshot } from "../src/types";
+import recorded from "./hub-accounts.json";
+import { useKorean } from "./locale";
+
+const now = new Date(2026, 11, 28, 14, 0).getTime();
+const at = (hour: number, minute = 0, day = 28) => new Date(2026, 11, day, hour, minute).getTime();
+const claude = { id: "anthropic", name: "Claude", color: "", sample: [0, 0] } as const;
+
+/** An account as the core hands it over. */
+function account(flag: AccountFlag, more: Partial<HubAccount> = {}): HubAccount {
+  return { flag, usable: ["ok", "warning", "stale"].includes(flag), idSuffix: "a001", ...more };
+}
+
+beforeAll(async () => {
+  setSystemTime(new Date(now));
+  await useKorean();
+});
+afterAll(() => {
+  setSystemTime();
+});
+
+test("a used-up account says what is used up and until when, or that nobody knows", () => {
+  const quota = { fiveHourPercent: 100, fiveHourResetAt: at(17, 10), weeklyPercent: 100, weeklyResetAt: at(13, 0) };
+  expect(accountState(account("quotaExhausted", { backAt: at(17, 10), quota })).why).toBe(
+    "5시간 할당량을 모두 사용했습니다. 17:10에 다시 사용할 수 있습니다(3시간 10분 남음)."
+  );
+  expect(accountState(account("rateLimited", { backAt: at(17, 10) }))).toMatchObject({
+    word: "요청 제한",
+    why: "17:10에 다시 사용할 수 있습니다(3시간 10분 남음).",
+  });
+  expect(accountState(account("quotaExhausted")).why).toBe("언제 다시 사용할 수 있는지 알 수 없습니다.");
+});
+
+test("a refused account says which model since when, and what is known of others", () => {
+  const refused = (passes: string | null) => accountState(account("refused", { refused: { model: "opus", since: at(12, 7), passes } }));
+  expect(refused(null)).toMatchObject({
+    word: "요청 거부됨",
+    tone: "bad",
+    why: "12:07부터 제공자가 Opus 요청을 거부합니다. 언제 풀리는지는 알려주지 않습니다. 다른 모델은 확인되지 않았습니다.",
+  });
+  expect(refused("haiku").why).toEndWith("Haiku 요청은 통과합니다.");
+});
+
+test("a pause by opencodex itself is told apart from one by hand, both with the way to resume", () => {
+  const auto = account("paused", { hub: { pauseDetails: { reason: "organization_disabled", pausedAt: at(13, 50) } } });
+  expect(accountState(auto)).toMatchObject({
+    word: "자동으로 멈춤",
+    why: "13:50 · 조직 비활성화. 다시 켤 때까지 멈춰 있습니다.",
+    way: "opencodex에서 다시 켜기 ↗",
+  });
+  const unknown = account("paused", { hub: { pauseDetails: { reason: "a_new_reason" } } });
+  expect(accountState(unknown).why).toContain("a_new_reason");
+  expect(accountState(account("paused"))).toMatchObject({ word: "일시 중지", why: "opencodex에서 일시 중지한 계정입니다." });
+});
+
+test("a switch is offered wherever opencodex accepts it", () => {
+  const all: AccountFlag[] = ["ok", "warning", "stale", "refused", "rateLimited", "quotaLimited", "quotaExhausted", "quotaFull", "reauth", "verify", "paused"];
+  expect(all.filter((flag) => !canSwitchTo(account(flag), true))).toEqual(["verify", "paused"]);
+  expect(canSwitchTo(account("ok", { active: true }), true)).toBe(false);
+  expect(canSwitchTo(account("ok"), false)).toBe(false);
+  expect(translateBackendError("err:switch_failed:409:account is paused")).toBe("일시 중지된 계정이라 opencodex가 전환하지 않았습니다");
+  expect(translateBackendError("err:switch_failed:409:not_taken_over")).toBe("opencodex가 전환을 받아들이지 않았습니다");
+  expect(translateBackendError("err:switch_failed:502:")).toBe("전환 실패 (HTTP 502)");
+});
+
+test("numbers of an earlier time say so, why no new ones came, and from when they are", () => {
+  const failed = account("warning", { quotaFailure: "rate_limited", quota: { weeklyPercent: 97, updatedAt: at(12, 7) } });
+  expect(isOldReading(failed)).toBe(true);
+  expect(readingNote(failed)).toBe("새로 못 읽음: 제공자의 쿼터 조회 요청 한도에 도달했습니다. 마지막 값은 12:07(1시간 전)입니다.");
+  expect(readingNote(account("ok", { quota: { weeklyPercent: 5, updatedAt: at(9, 0, 27) } }))).toBe("마지막 값은 12월 27일 09:00(1일 전)입니다.");
+  const fresh = account("ok", { quota: { weeklyPercent: 5, updatedAt: at(13, 50) } });
+  expect([isOldReading(fresh), readingNote(fresh)]).toEqual([false, ""]);
+});
+
+test("a refresh counts what it renewed and is no success while an account stayed old", () => {
+  const read = (updatedAt: number, quotaFailure?: string) => account("ok", { quota: { weeklyPercent: 1, updatedAt }, quotaFailure });
+  const three = [read(now), read(now - 5_000), read(at(12, 7), "rate_limited")];
+  expect(refreshResult({}, three, now)).toEqual({ text: "3개 중 2개 갱신", tone: "warn" });
+  // Accounts that are paused or that nobody asks for do not count.
+  expect(refreshResult({}, [read(now), read(at(9)), account("paused", { quotaFailure: "rate_limited" })], now)).toEqual({ text: "할당량 확인 완료", tone: "ok" });
+  expect(refreshResult({ error: "err:http:502" }, three, now).tone).toBe("warn");
+});
+
+test("one line says that a provider is all used up, or that its last account nears the limit", () => {
+  const line = (snapshot: HubSnapshot, accounts: HubAccount[] = []) => providerNotice(claude, snapshot, accounts)?.text;
+  expect(line({ out: { anthropic: { usedUp: true, backAt: at(17, 20) } } })).toBe("Claude 모두 사용함 · 가장 빠른 초기화 17:20");
+  expect(line({ out: { anthropic: { usedUp: false } } })).toBe("사용할 수 있는 Claude 계정 없음");
+  const left = (used: number) => [account("paused"), account("ok", { usedPercent: used })];
+  expect(line({}, left(79.6))).toBe("마지막 남은 Claude 계정이 80% 사용 중");
+  expect([line({}, left(79)), line({}, [account("ok", { usedPercent: 99 })])]).toEqual([undefined, undefined]);
+});
+
+test("a Hub that does not answer is not taken for used-up accounts", () => {
+  const read = new Date(at(13, 40)).toISOString();
+  expect(hubNotice("err:connect:refused", read)).toBe("허브에 연결할 수 없습니다. 할당량 소진과는 다른 문제입니다. 13:40에 읽은 값을 표시합니다.");
+  expect(hubNotice("err:http:502")).toBe("허브가 답하지 않습니다. 할당량 소진과는 다른 문제입니다.");
+  expect(hubNotice("err:http:401")).toBe("");
+});
+
+test("every window that opencodex reports has a row", () => {
+  // The document of the Hub's reader for recorded answers of opencodex with invented accounts.
+  const providers = recorded.providers as unknown as Record<string, HubAccount[]>;
+  for (const [provider, accounts] of Object.entries(providers)) {
+    for (const { quota } of accounts) {
+      const measured = [quota?.fiveHourPercent, quota?.weeklyPercent, quota?.monthlyPercent, ...[...(quota?.customWindows ?? []), ...(quota?.displayWindows ?? [])].map((w) => w.percent)];
+      const shown = quotaPools(quota, provider).flatMap((pool) => pool.rows.map((row) => row.used));
+      expect(shown.sort()).toEqual(measured.filter((used) => used != null).sort() as number[]);
+    }
+  }
+  const [first] = providers.anthropic;
+  expect(headline({ ...first, usedPercent: 100 }, "anthropic")?.label).toBe("5시간");
+});

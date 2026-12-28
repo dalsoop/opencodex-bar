@@ -19,11 +19,11 @@
   --inv: #fff;
   --accent: #007aff;
   --ok: #0e9f6e;
-  --ok-bg: rgba(14, 159, 110, 0.1);
   --warn: #c2410c;
   --warn-bg: rgba(194, 65, 12, 0.1);
   --off: rgba(60, 60, 67, 0.36);
   --bad: #dc2626;
+  --bad-bg: rgba(220, 38, 38, 0.1);
   --star: #f5a300;
   --bg: #f6f6f8;
 }
@@ -46,11 +46,11 @@
     --inv: #1c1c1e;
     --accent: #0a84ff;
     --ok: #34d399;
-    --ok-bg: rgba(52, 211, 153, 0.13);
     --warn: #fbbf24;
     --warn-bg: rgba(251, 191, 36, 0.13);
     --off: rgba(255, 255, 255, 0.3);
     --bad: #f87171;
+    --bad-bg: rgba(248, 113, 113, 0.14);
     --star: #e8b339;
     --bg: #1e1f26;
   }
@@ -75,6 +75,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   outline-offset: 1px;
 }
 .hidden { display: none !important; }
+.whole { white-space: nowrap; }
 .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 /* The native window is resized to the shell's height and clamped at 820px,
@@ -85,6 +86,8 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   max-height: 818px;
   display: grid;
   grid-template-columns: 164px minmax(0, 1fr);
+  /* Without it the row grows with its content past the shell, which cuts off the footer. */
+  grid-template-rows: minmax(0, 1fr);
   background: var(--shell);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -102,19 +105,19 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 }
 .bar.ok > i { background: var(--ok); }
 .bar.warn > i { background: var(--warn); }
+.bar.bad > i { background: var(--bad); }
 .badge {
   flex: none;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  padding: 1.5px 7px;
-  border-radius: 999px;
+  padding: 1.5px 6px;
+  border-radius: 5px;
   background: var(--fill2);
   color: var(--t2);
   white-space: nowrap;
 }
-.badge.ok { background: var(--ok-bg); color: var(--ok); }
-.badge.ell { flex: 0 1 auto; }
+.badge.ell { max-width: 40%; }
 .prov-ico.off { color: var(--t3); }
 .prov-ico { display: grid; place-items: center; flex: none; width: 14px; height: 14px; }
 .prov-ico svg { display: block; width: 14px; height: 14px; }
@@ -147,7 +150,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .ri-ratio { flex: none; font-size: 10.5px; font-weight: 500; color: var(--t3); }
 .ri-bars { display: flex; gap: 3px; margin-top: 8px; }
 .ri-bars .bar { flex: 1 1 0; min-width: 0; height: 3px; opacity: 0.7; }
-.ri-bars .bar.cur { opacity: 1; }
+.ri-bars .bar.cur, .ri-bars .bar.bad { opacity: 1; }
 
 .rail-sp { flex: 1; min-height: 10px; }
 .rail-actions { flex: none; display: flex; gap: 2px; }
@@ -173,6 +176,10 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.rail-btn.refresh { display: flex; align-items: center; gap: 5px; flex: 1 1 auto; min-width: 0; width: auto; padding: 0 0 0 6px; font-size: 11px; white-space: nowrap; font-weight: 500; color: var(--t2); }
+.rail-btn.refresh svg { stroke-width: 2; }
+.rail-btn.refresh:hover { color: var(--t1); }
+.rail-btn.refresh:disabled { opacity: 0.55; cursor: default; }
 
 /* ── pane ─────────────────────────────────────────────────── */
 .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -181,6 +188,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .detail { padding: 16px 16px 16px; }
 .idrow { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 4px 0 6px; }
 .id-name { font-size: 13px; font-weight: 600; }
+.id-count { flex: none; font-size: 11px; color: var(--t3); white-space: nowrap; }
 .card-sp { flex: 1; min-width: 0; }
 .pin-star {
   flex: none;
@@ -198,104 +206,88 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .pin-star.pinned { color: var(--star); }
 .pin-star.pinned svg { fill: currentColor; }
 
-.acct-head { display: flex; align-items: center; gap: 8px; min-height: 26px; margin-top: 10px; padding-left: 6px; }
-.acct-head h2 { flex: none; font-size: 11px; font-weight: 600; color: var(--t2); }
-.refresh-result { flex: 1; min-width: 0; font-size: 10.5px; text-align: right; }
-.refresh-result.ok { color: var(--ok); }
-.refresh-result.warn { color: var(--warn); }
-.refresh-btn {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background-color 0.12s ease;
-}
-.refresh-btn:hover { background: var(--fill); }
-.refresh-btn:disabled { opacity: 0.55; cursor: default; }
-.refresh-btn svg {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 .empty { padding: 28px 0 18px; text-align: center; color: var(--t3); font-size: 12px; }
 
 /* ── account cards ────────────────────────────────────────── */
-.cards { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.cards { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .card {
-  padding: 10px 14px 12px;
+  padding: 12px 14px 13px;
   border-radius: 10px;
   border: 1px solid var(--line);
   transition: background-color 0.15s ease;
 }
-.card.cur { background: color-mix(in srgb, var(--ok) 6%, transparent); }
+.card.cur { background: var(--on); box-shadow: var(--on-shadow); border-color: transparent; }
 .card.can { cursor: pointer; }
 .card.can:hover { background: var(--fill); }
-.card-top { display: flex; align-items: center; gap: 7px; min-height: 22px; }
-.dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--off); }
-.dot.ok { background: var(--ok); }
-.dot.warn { background: var(--warn); }
-.card-name { flex: 0 1 auto; font-size: 12px; font-weight: 600; }
+/* Numbers of an earlier time must not look like those of now. */
+.card.old > .wins, .card.old .card-pct.num, .card.old:not(.out) > .bar.main { opacity: 0.5; }
+.card-top { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+.dot { flex: none; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--t3); }
+.dot.on { background: var(--t1); border-color: var(--t1); }
+.card-name { flex: 0 1 auto; font-size: 12px; font-weight: 500; color: var(--t2); }
+.card.cur .card-name { color: var(--t1); font-weight: 600; }
 .card-top .card-sp { min-width: 2px; }
-.flag { flex: none; font-size: 11px; font-weight: 600; white-space: nowrap; }
-.flag.ok { color: var(--ok); }
-.flag.warn { color: var(--warn); }
-.flag.bad { color: var(--bad); }
-.flag.off { color: var(--t3); }
-
-.pool {
-  display: grid;
-  grid-template-columns: fit-content(104px) minmax(40px, 1fr) 58px minmax(116px, max-content);
-  grid-auto-rows: minmax(19px, auto);
-  align-items: center;
-  column-gap: 8px;
-  margin-top: 8px;
-  font-size: 11px;
-}
-.pool-name { grid-column: 1 / -1; font-size: 10.5px; font-weight: 600; color: var(--t3); }
-.win { display: contents; }
-.win-label { min-width: 64px; color: var(--t2); }
-.win-pct { font-weight: 600; text-align: right; white-space: nowrap; }
-.win-reset { font-size: 10.5px; color: var(--t3); text-align: right; word-break: keep-all; }
-
-.card-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 8px; }
+.card-pct { flex: none; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.card-pct.warn { color: var(--warn); }
+.card-pct.bad { color: var(--bad); }
+.card-pct.off { color: var(--t3); }
+.card-reset { flex: none; font-size: 10.5px; color: var(--t3); white-space: nowrap; }
 .go {
   flex: none;
   font-size: 10.5px;
   font-weight: 600;
-  padding: 3px 9px;
+  padding: 2px 8px;
   border-radius: 6px;
   background: var(--fill2);
+  color: var(--t1);
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 .card.can:hover .go, .go:focus-visible { background: var(--t1); color: var(--inv); }
 .card.can:active .go { opacity: 0.85; }
-.coupons { display: flex; align-items: center; gap: 5px; margin-right: auto; font-size: 11px; color: var(--t3); word-break: keep-all; }
-.coupons.have { color: var(--warn); font-weight: 600; }
-.coupons:hover { color: var(--t1); }
-.coupons svg { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
-.card-note { margin-top: 7px; font-size: 10.5px; color: var(--t3); word-break: keep-all; }
-.card-note + .card-note { margin-top: 2px; }
+.check { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--t2); }
+.check svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.bar.main { height: 4px; margin-top: 10px; }
+.coupons { display: flex; align-items: flex-start; gap: 5px; margin-top: 10px; font-size: 11px; color: var(--t3); word-break: keep-all; }
+.coupons.have { color: var(--t1); font-weight: 600; }
+.coupons > span { flex: 1; min-width: 0; }
+.coupons svg { flex: none; width: 12px; height: 12px; margin-top: 1.5px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
+.card-why { margin-top: 9px; font-size: 11px; color: var(--t2); word-break: keep-all; }
+.card-why.bad { color: var(--bad); }
+.card-note { margin-top: 8px; font-size: 10.5px; color: var(--t3); word-break: keep-all; }
+.way { flex: none; font-size: inherit; font-weight: 600; color: var(--accent); white-space: nowrap; border-radius: 3px; }
+.way:hover { text-decoration: underline; }
 
-.error-banner {
-  background: var(--warn-bg);
-  color: var(--warn);
-  border-radius: 8px;
-  padding: 7px 9px;
+/* Sub-windows: one grid per card so labels, bars and numbers share columns. */
+.wins {
+  display: grid;
+  grid-template-columns: fit-content(132px) minmax(48px, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 11px;
   font-size: 11px;
-  margin-bottom: 12px;
+}
+.wins .bar { height: 3px; }
+.win-label { color: var(--t2); }
+.win-pct { font-weight: 600; text-align: right; white-space: nowrap; }
+.win-reset { font-style: normal; font-size: 10.5px; color: var(--t3); text-align: right; white-space: nowrap; }
+
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  word-break: keep-all;
   user-select: text;
 }
+.notice.warn { background: var(--warn-bg); color: var(--warn); }
+.notice.bad { background: var(--bad-bg); color: var(--bad); }
+.notice:first-child { margin: 0 0 12px; }
 .hint { font-size: 11px; color: var(--t3); }
 
 /* ── settings ─────────────────────────────────────────────── */
@@ -385,6 +377,8 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   color: var(--t3);
 }
 #footer-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#footer-status.ok { color: var(--ok); }
+#footer-status.warn { color: var(--warn); }
 .footer-links { flex: none; display: flex; gap: 10px; }
 .footer-link { color: var(--t2); font-size: 10.5px; white-space: nowrap; border-radius: 3px; }
 .footer-link:hover { color: var(--t1); }
@@ -433,19 +427,20 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   .rail-actions { gap: 4px; margin-left: auto; }
   .rail-btn { width: 36px; height: 36px; }
   .rail-btn svg { width: 16px; height: 16px; }
+  .rail-btn.refresh { width: 36px; justify-content: center; padding: 0; }
+  .rail-btn.refresh span { display: none; }
 
   .pane { flex: 1; width: 100%; }
   .pane > main { overflow-y: visible; }
   .idrow { min-height: 34px; }
   .pin-star { width: 34px; height: 34px; }
-  .refresh-btn { min-height: 34px; padding: 0 12px; }
-  /* The state goes to a second line, so a long address keeps its room beside the larger text. */
-  .card-top { flex-wrap: wrap; row-gap: 2px; }
+  /* Two lines per card: the address and plan first, then the numbers and the switch,
+     so a long address is not squeezed out by the larger touch targets. */
+  .card-top { min-height: 34px; flex-wrap: wrap; row-gap: 2px; }
   .card-top .card-sp { flex: 0 0 100%; height: 0; }
-  .card-top .card-name { max-width: calc(100% - 96px); }
-  .pool { grid-template-columns: fit-content(80px) minmax(24px, 1fr) 56px 112px; column-gap: 6px; }
-  .coupons, .go { min-height: 34px; }
-  .go { padding: 0 14px; font-size: 12px; }
+  .card-top .card-name { flex: 0 1 auto; max-width: calc(100% - 96px); }
+  .card-top .go, .card-top .check { margin-left: auto; }
+  .go { display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; font-size: 12px; }
 
   /* 16px keeps iOS from zooming the page when a field takes focus. */
   .input { min-height: 38px; font-size: 16px; }

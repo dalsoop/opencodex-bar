@@ -105,7 +105,7 @@ export function fmtPlan(plan?: string | null): string {
   return PLAN_NAMES[trimmed.toLowerCase()] ?? trimmed;
 }
 
-const toMs = (time: number): number => (time < 100_000_000_000 ? time * 1000 : time);
+export const toMs = (time: number): number => (time < 100_000_000_000 ? time * 1000 : time);
 
 /** Time left in at most two units ("4h 40m"), as opencodex counts it; empty once past. */
 export function countdown(resetAt?: number | null): string {
@@ -140,6 +140,14 @@ export function resetText(resetAt: number | null | undefined, inTable: boolean):
   return t("quota.resetsAt", { when: `${format({ day: "numeric", month: "short", year })}, ${clock}` });
 }
 
+/** A moment as the clock shows it, with the day when that is not today. */
+export function clock(time: number): string {
+  const at = new Date(toMs(time));
+  const day: Intl.DateTimeFormatOptions =
+    at.toDateString() === new Date().toDateString() ? {} : { month: "short", day: "numeric" };
+  return at.toLocaleString(getLocale(), { ...day, hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
 /** How long ago the Hub read a quota, in opencodex's words. */
 export function ago(time: number): string {
   const minutes = Math.floor((Date.now() - toMs(time)) / 60_000);
@@ -150,7 +158,7 @@ export function ago(time: number): string {
 }
 
 /** From this share on, rounded, opencodex shows a quota in amber (`QUOTA_WARN_THRESHOLD` in its QuotaBars.tsx). */
-const WARN_PERCENT = 80;
+export const WARN_PERCENT = 80;
 export type Tone = "ok" | "warn" | "bad" | "off";
 export const quotaTone = (used: number): Tone => (Math.round(used) >= WARN_PERCENT ? "warn" : "ok");
 
@@ -158,6 +166,13 @@ export interface QuotaRow {
   label: string;
   used: number;
   resetAt?: number | null;
+}
+
+export interface QuotaPool {
+  name: string;
+  /** One of several, so its windows need its name. */
+  named?: boolean;
+  rows: QuotaRow[];
 }
 
 /** opencodex's named pools, by the label of their 5-hour window. */
@@ -169,13 +184,14 @@ const POOLS: Readonly<Record<string, string>> = {
 const OTHER_WINDOWS: Readonly<Record<string, string>> = {
   "First-party models": "quota.cursorFirstParty",
   "API usage": "quota.cursorApiUsage",
+  "5h": "quota.fiveHourLimit",
 };
 
 /**
  * The quota windows as opencodex groups them: a named pool or the subscription, then windows of their own without a
  * name. Codex accounts are not in its account table: all their windows are of the second kind.
  */
-export function quotaPools(quota?: AccountQuota | null, provider?: ProviderId): Array<{ name: string; rows: QuotaRow[] }> {
+export function quotaPools(quota?: AccountQuota | null, provider?: ProviderId): QuotaPool[] {
   if (!quota) return [];
   const row = (label: string, used?: number | null, resetAt?: number | null): QuotaRow[] =>
     used == null ? [] : [{ label, used, resetAt }];
@@ -185,6 +201,7 @@ export function quotaPools(quota?: AccountQuota | null, provider?: ProviderId): 
     const [short, long] = [find(label), find(`${label} (Weekly)`)];
     return {
       name: t(name),
+      named: true,
       rows: [
         ...row(t("acctTable.fiveHour"), short?.percent, short?.resetAt),
         ...row(t("acctTable.weekly"), long?.percent, long?.resetAt),
@@ -196,6 +213,8 @@ export function quotaPools(quota?: AccountQuota | null, provider?: ProviderId): 
     ...row(t(codex ? "quota.fiveHourLimit" : "acctTable.fiveHour"), quota.fiveHourPercent, quota.fiveHourResetAt),
     ...row(t(codex ? "quota.weeklyLimit" : "acctTable.weekly"), quota.weeklyPercent, quota.weeklyResetAt),
   ];
+  // A measured 5-hour window supersedes the one that opencodex only displays.
+  const displayed = (quota.displayWindows ?? []).filter((w) => w.label !== "5h" || quota.fiveHourPercent == null);
   const subscription = { name: t("acctTable.pool.subscription"), rows: codex ? [] : plan };
   const others = {
     name: "",
@@ -203,11 +222,21 @@ export function quotaPools(quota?: AccountQuota | null, provider?: ProviderId): 
       ...(codex ? plan : []),
       ...custom
         .filter((w) => !((w.label ?? "").replace(/ \(Weekly\)$/, "") in POOLS))
-        .flatMap((w) => row(t(OTHER_WINDOWS[w.label ?? ""] ?? w.label ?? ""), w.percent, w.resetAt)),
+        .concat(displayed)
+        .flatMap((w) => row(w.displayLabel || t(OTHER_WINDOWS[w.label ?? ""] ?? w.label ?? ""), w.percent, w.resetAt)),
       ...row(t("quota.monthlyLimit"), quota.monthlyPercent, quota.monthlyResetAt),
+      ...row(t("quotaSummary.credits"), quota.creditsUsd?.percent, quota.creditsUsd?.expiresAt),
     ],
   };
   return [...named, subscription, others].filter((pool) => pool.rows.length > 0);
+}
+
+/** The window that stands for the account: the one whose share the core chose as opencodex's header does. */
+export function headline(account: HubAccount, provider: ProviderId): QuotaRow | undefined {
+  const rows = quotaPools(account.quota, provider).flatMap((pool) =>
+    pool.rows.map((row) => (pool.named ? { ...row, label: `${pool.name} ${row.label}` } : row))
+  );
+  return rows.find((row) => Math.min(100, Math.max(0, row.used)) === account.usedPercent);
 }
 
 /** As opencodex names an account, with a number for one that has no name. */

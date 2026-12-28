@@ -6,10 +6,14 @@ use tauri::image::Image;
 const METER_OK: (u8, u8, u8) = (52, 211, 153);
 const METER_WARN: (u8, u8, u8) = (251, 191, 36);
 const MUTED: (u8, u8, u8) = (142, 142, 147);
+const BAD: (u8, u8, u8) = (248, 113, 113);
 
 pub struct BarSlot {
     pub used_percent: Option<f64>,
-    pub needs_reauth: bool,
+    /// The active account must sign in again, or its requests are refused.
+    pub blocked: bool,
+    /// No account of the provider can go on.
+    pub all_out: bool,
     pub usable_count: usize,
     pub brand_rgb: (u8, u8, u8),
 }
@@ -76,11 +80,11 @@ fn fill_pill(buf: &mut [u8], w: usize, h: usize, x0: i32, y0: i32, pw: i32, ph: 
     }
 }
 
-/// One slot's meter: how much of the active account's quota is used, or all of it when it must sign in again.
+/// One slot's meter: how much of the active account's quota is used, or all of it when that account cannot go on.
 #[allow(clippy::too_many_arguments)]
 fn draw_meter(buf: &mut [u8], w: usize, h: usize, x: i32, y: i32, mw: i32, mh: i32, slot: &BarSlot, ok: (u8, u8, u8), alpha: f32) {
     fill_pill(buf, w, h, x, y, mw, mh, mw, (MUTED.0, MUTED.1, MUTED.2, 105));
-    let Some(used) = (if slot.needs_reauth { Some(100.0) } else { slot.used_percent }) else {
+    let Some(used) = (if slot.blocked { Some(100.0) } else { slot.used_percent }) else {
         return;
     };
     let (r, g, b) = if used.round() >= WARN_PERCENT { METER_WARN } else { ok };
@@ -92,7 +96,7 @@ fn draw_meter(buf: &mut [u8], w: usize, h: usize, x: i32, y: i32, mw: i32, mh: i
 /// The digit counts the usable accounts.
 fn digit_rgb(slot: &BarSlot) -> (u8, u8, u8) {
     match slot.usable_count {
-        0 if slot.needs_reauth => METER_WARN,
+        0 if slot.all_out => BAD,
         0 => MUTED,
         _ => slot.brand_rgb,
     }
@@ -260,8 +264,8 @@ mod tests {
     use super::*;
 
     /// The middle row of one slot's meter, 24 columns wide.
-    fn row(used_percent: Option<f64>, needs_reauth: bool) -> Vec<(u8, u8, u8)> {
-        let slot = BarSlot { used_percent, needs_reauth, usable_count: 1, brand_rgb: (217, 119, 87) };
+    fn row(used_percent: Option<f64>, blocked: bool) -> Vec<(u8, u8, u8)> {
+        let slot = BarSlot { used_percent, blocked, all_out: false, usable_count: 1, brand_rgb: (217, 119, 87) };
         let mut buf = vec![0u8; 24 * 8 * 4];
         draw_meter(&mut buf, 24, 8, 0, 0, 24, 8, &slot, METER_OK, 1.0);
         buf[4 * 24 * 4..5 * 24 * 4].chunks(4).map(|p| (p[0], p[1], p[2])).collect()

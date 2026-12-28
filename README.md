@@ -135,9 +135,18 @@ The app calls two endpoints, both with the Read Key in the `x-opencodex-hub-acco
 - `GET /v1/hub-accounts` returns `{ "schemaVersion": 1, "providers": { ... } }`. The refresh button and **Refresh quotas** in the menu add `?refresh=1`, asking the Hub to read the providers again rather than answer from what it holds; the regular poll never does. A Hub that ignores the parameter still works.
 - `POST /v1/hub-accounts/switch` takes `{ "provider": "...", "idSuffix": "...." }`.
 
-An account's `quotaFailure` is the reason why the Hub could not read its quota the last time (`rate_limited`, `timeout`, …). The app then shows the quota it has as a warning, with the reason and its age (`quota.updatedAt`).
+Every field of the answer reaches the window except the ids and secrets; `ui/test/hub-accounts.json` is an example with invented accounts. Beyond the account's name, plan, `quota` and `health`, all fields are optional:
 
-An account's `quota.resetCredits` is the number of reset tickets it has left, and `quota.resetCreditExpiries` lists when they expire (milliseconds since the epoch). Claude, Codex and Grok accounts show them; a missing count or expiry reads as one that could not be read. Clicking the line opens that provider's accounts in the Hub dashboard (`/#providers?provider=<id>&tab=accounts`), where tickets are used, in a window of the app itself (the system browser on mobile). That window keeps its own web storage, so a dashboard sign-in there lasts across openings and restarts.
+| Field of an account | What the app shows |
+| --- | --- |
+| `quotaFailure` | Why the Hub could not read the quota the last time (`rate_limited`, `timeout`, …). The numbers turn pale and carry the time of their reading (`quota.updatedAt`). |
+| `refused` | `{ "model", "since", "last", "passes" }`: the provider refuses requests of this account whatever its quota says. `passes` names a model that still goes through. |
+| `tickets` | `{ "state": "read" \| "failed", "items": [{ "name", "left", "endsAt", "clears", "usableNow" }] }`: reset tickets by name, with their expiry and what they reset. "None" and "could not be read" are told apart. |
+| `hub` | OpenCodex's own row of the account: the end of a cooldown (`health.until`) and why it was paused (`pauseDetails`). |
+
+Without `tickets` the app reads `quota.resetCredits` and `quota.resetCreditExpiries` (milliseconds since the epoch). The app never spends a ticket and never resumes or pauses an account: the links beside them open that provider's accounts in the Hub dashboard (`/#providers?provider=<id>&tab=accounts`), in a window of the app itself (the system browser on mobile). That window keeps its own web storage, so a dashboard sign-in there lasts across openings and restarts.
+
+After a switch the app reads the accounts back and says so only when the Hub has taken it. When every account of a provider is out, the popover says so with the time of the first reset, and so does the menu bar for a pinned provider.
 
 </details>
 

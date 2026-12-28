@@ -83,7 +83,10 @@ export function translateBackendError(raw: unknown): string {
     return t("error.connect", { detail: s.slice("err:connect:".length) });
   }
   if (s.startsWith("err:switch_failed:")) {
-    return t("error.switchFailed", { status: s.slice("err:switch_failed:".length) });
+    const [status, ...reason] = s.slice("err:switch_failed:".length).split(":");
+    const known: Record<string, string> = { "account is paused": "error.switchPaused", not_taken_over: "error.switchNotTaken" };
+    const key = known[reason.join(":")];
+    return key ? t(key) : t("error.switchFailed", { status: [status, reason.join(":")].filter(Boolean).join(": ") });
   }
   return s;
 }
