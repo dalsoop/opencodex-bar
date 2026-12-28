@@ -6,7 +6,7 @@ export const DEFAULT_PINNED: readonly ProviderId[] = ["google-antigravity", "xai
 
 export const KNOWN_PROVIDERS: readonly ProviderDef[] = [
   { id: "anthropic", name: "Claude", title: "Anthropic Claude", color: "#D97757", sample: [1, 36], planPage: "https://claude.ai/settings/billing" },
-  { id: "cursor", name: "Cursor", color: "#A855F7", sample: [1, 8], planPage: "https://grok.com/dashboard/billing" },
+  { id: "cursor", name: "Cursor", color: "#A855F7", sample: [1, 8], planPage: "https://cursor.com/dashboard/billing" },
   { id: "google-antigravity", name: "Antigravity", title: "Google Antigravity", color: "#4285F4", sample: [2, 22], planPage: "https://one.google.com/settings" },
   { id: "local-llm", name: "Local LLM", color: "#F59E0B", sample: [1, 0] },
   { id: "openai", name: "Codex", title: "OpenAI (Codex login)", color: "#10A37F", sample: [1, 12], planPage: "https://chatgpt.com/#settings/Billing" },
