@@ -2,18 +2,17 @@
 mod cli;
 #[cfg(desktop)]
 mod clients;
-mod ends;
 mod file;
 mod gap;
 #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
 mod gujo;
 mod hub;
+mod plan_dates;
 #[cfg(desktop)]
 mod profiles;
 #[cfg(desktop)]
 mod tray_icon;
 
-use ends::Ends;
 use gap::{Gap, Trouble};
 use hub::{
     fetch_hub_snapshot, load_config, resolve_creds, save_from_window, switch_hub_account, AppConfig,
@@ -24,6 +23,7 @@ use clients::{Client, ClientState, Clients, Wish};
 #[cfg(desktop)]
 use hub::{Flag, Out};
 #[cfg(desktop)]
+use plan_dates::PlanDates;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -499,21 +499,21 @@ async fn update_config(
     Ok(refresh_inner(&app, &state, false, Duration::ZERO).await)
 }
 
-fn ends_file() -> std::path::PathBuf {
+fn plan_dates_file() -> std::path::PathBuf {
     hub::config_path().with_file_name("ends.json")
 }
 
-/// When the subscriptions end, as entered here.
+/// The days of the subscriptions that were entered here.
 #[tauri::command]
-async fn subscription_ends() -> Result<Ends, String> {
-    ends::read(&ends_file())
+async fn read_plan_dates() -> Result<PlanDates, String> {
+    plan_dates::read(&plan_dates_file(), chrono::Local::now().date_naive())
 }
 
 #[tauri::command]
-async fn change_subscription_end(state: State<'_, AppState>, own_id: String, change: ends::Change) -> Result<Ends, String> {
+async fn change_plan_date(state: State<'_, AppState>, own_id: String, change: plan_dates::Change) -> Result<PlanDates, String> {
     // One change after the other: each writes the whole file.
     let _changing = state.lock().await;
-    ends::change(&ends_file(), &own_id, change, chrono::Local::now().date_naive())
+    plan_dates::change(&plan_dates_file(), &own_id, change, chrono::Local::now().date_naive())
 }
 
 // Claude Code and Codex run on a computer: a phone has neither, and the window leaves their tab out.
@@ -847,8 +847,8 @@ pub fn run() {
             change_model_map,
             model_list,
             change_model_list,
-            subscription_ends,
-            change_subscription_end,
+            read_plan_dates,
+            change_plan_date,
             open_for_account,
         ]);
 

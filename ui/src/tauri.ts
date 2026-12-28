@@ -3,8 +3,6 @@ import type {
   ClientId,
   ClientState,
   ClientWish,
-  EndWish,
-  Ends,
   GetStateResponse,
   HubAccount,
   HubSnapshot,
@@ -12,6 +10,8 @@ import type {
   ModelList,
   ModelListAnswer,
   ModelListWish,
+  PlanDates,
+  PlanDateWish,
   ProviderId,
   ReloadResponse,
 } from "./types";
@@ -78,12 +78,12 @@ export function changeModelList(wish: ModelListWish): Promise<ModelListAnswer> {
   return window.__TAURI__.core.invoke<ModelListAnswer>("change_model_list", { wish });
 }
 
-export function subscriptionEnds(): Promise<Ends> {
-  return window.__TAURI__.core.invoke<Ends>("subscription_ends");
+export function readPlanDates(): Promise<PlanDates> {
+  return window.__TAURI__.core.invoke<PlanDates>("read_plan_dates");
 }
 
-export function changeSubscriptionEnd(ownId: string, change: EndWish): Promise<Ends> {
-  return window.__TAURI__.core.invoke<Ends>("change_subscription_end", { ownId, change });
+export function changePlanDate(ownId: string, change: PlanDateWish): Promise<PlanDates> {
+  return window.__TAURI__.core.invoke<PlanDates>("change_plan_date", { ownId, change });
 }
 
 export function resizePopover(height: number): Promise<void> {

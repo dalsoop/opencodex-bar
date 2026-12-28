@@ -1,7 +1,5 @@
 import { renderCoupons, ticketCount } from "./couponPane";
 import { ticketLines } from "./coupons";
-import { endLine, isEnteringEnd } from "./endLine";
-import { endMark, endOf, endText, readEnds } from "./ends";
 import { TICKET_SVG, bar, byId, el, providerIcon, redraw, tabStop } from "./dom";
 import { getLocale, setLocale, t, translateBackendError } from "./i18n";
 import {
@@ -18,6 +16,8 @@ import {
 } from "./providers";
 import { isListLate, leaveModels, modelsMark, readModels, renderModels } from "./modelPane";
 import { forgetProblem, type Host } from "./parts";
+import { isEnteringPlanDate, planDateLine } from "./planDateLine";
+import { planDateMark, planDateOf, planDateText, readPlanDates } from "./planDates";
 import { askOwn, leavePrograms, programs, programsMark, readPrograms, renderProgramRail, renderPrograms } from "./programs";
 import {
   accountState,
@@ -242,7 +242,7 @@ function accountDetail(account: HubAccount, prov: ProviderDef, key: string): HTM
     parts.push(said);
   }
   const note = readingNote(account);
-  parts.push(windowGrid(account, prov.id), ...ticketRows(account, prov.id), note ? el("p", "note", note) : null, ...endLine(account, prov.id, key, renderMain));
+  parts.push(windowGrid(account, prov.id), ...ticketRows(account, prov.id), note ? el("p", "note", note) : null, ...planDateLine(account, prov.id, key, renderMain));
   return parts.filter((part) => part !== null);
 }
 
@@ -252,8 +252,8 @@ const rowKey = (prov: ProviderId, account: HubAccount): string => `${prov}-${acc
 function accountRow(account: HubAccount, prov: ProviderDef, several: boolean): HTMLElement {
   const name = displayName(account);
   const plan = planOf(account)?.label;
-  const end = endOf(account);
-  const ending = end ? endMark(end) : "";
+  const date = planDateOf(account);
+  const due = date ? planDateMark(date) : "";
   const { said, share, resetAt } = rowFigure(account, prov.id);
   const left = countdown(resetAt);
   const blocked = isBlocked(account);
@@ -267,9 +267,9 @@ function accountRow(account: HubAccount, prov: ProviderDef, several: boolean): H
   who.append(el("span", "row-name ell", name));
   if (plan) who.append(el("span", "badge ell", plan));
   open.append(el("span", account.active ? "turn on" : "turn", several && account.turn ? String(account.turn) : ""), who);
-  if (ending) open.append(el("span", "ending", ending));
+  if (due) open.append(el("span", "due", due));
   // With a third word in the line the name needs the room; the figure says the same as the bar.
-  if (share && !ending) open.append(accountBar(account, "mini"));
+  if (share && !due) open.append(accountBar(account, "mini"));
   open.append(el("b", account.flag === "reauth" ? "fig bad" : "fig", said));
   if (left) {
     const time = el("span", "left", left);
@@ -277,7 +277,7 @@ function accountRow(account: HubAccount, prov: ProviderDef, several: boolean): H
     open.append(time);
   }
   const turn = account.active ? t("prov.accountActive") : account.turn ? t("row.turnShort", { n: account.turn }) : "";
-  open.setAttribute("aria-label", [turn, name, end && ending ? endText(end) : "", plan, said, left && t("quota.resetsIn", { time: left })].filter(Boolean).join(", "));
+  open.setAttribute("aria-label", [turn, name, date && due ? planDateText(date) : "", plan, said, left && t("quota.resetsIn", { time: left })].filter(Boolean).join(", "));
   row.append(open);
 
   if (needsPerson(account)) {
@@ -336,7 +336,7 @@ function badBanner(...parts: Parameters<typeof banner>): HTMLElement {
 
 function renderDetail(prov: ProviderDef | undefined): void {
   const root = byId<HTMLElement>("view-main");
-  if (!isEnteringEnd()) redraw(root, () => drawDetail(root, prov));
+  if (!isEnteringPlanDate()) redraw(root, () => drawDetail(root, prov));
 }
 
 function drawDetail(root: HTMLElement, prov: ProviderDef | undefined): void {
@@ -599,7 +599,7 @@ byId<HTMLButtonElement>("btn-open-adv").onclick = () => {
 
 /** What this computer keeps: the programs' settings and the ends of the subscriptions. */
 async function rereadHere(): Promise<void> {
-  await Promise.all([readPrograms(), readEnds()]);
+  await Promise.all([readPrograms(), readPlanDates()]);
   renderMain();
 }
 
@@ -624,7 +624,7 @@ async function init(): Promise<void> {
     void rereadHere();
     if (tab === "models") void rereadModels();
   });
-  const [st] = await Promise.all([getState(), readPrograms(), readEnds()]);
+  const [st] = await Promise.all([getState(), readPrograms(), readPlanDates()]);
   currentConfig = st.config;
   currentSnapshot = st.snapshot;
   await setLocale(currentConfig?.language || "auto");

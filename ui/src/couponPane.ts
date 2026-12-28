@@ -1,8 +1,8 @@
 import { allTickets, ticketText } from "./coupons";
 import { byId, el, providerIcon, redraw } from "./dom";
-import { planPageButton } from "./endLine";
-import { endDay, endMark, endText, endings } from "./ends";
 import { t } from "./i18n";
+import { planPageButton } from "./planDateLine";
+import { accountDates, dayAhead, dayText, planDateMark, planDateText } from "./planDates";
 import { countdown, displayName, getProviderDef } from "./providers";
 import { figure, isBlocked } from "./state";
 import { withTip } from "./tip";
@@ -11,35 +11,34 @@ import type { HubAccount, HubSnapshot, ProviderId } from "./types";
 export const ticketCount = (snapshot: HubSnapshot | null): number =>
   allTickets(snapshot).held.reduce((sum, { ticket }) => sum + ticket.left, 0);
 
-/** The ends of the subscriptions that were entered, the soonest on top; a press leads to the account. */
-function endList(snapshot: HubSnapshot | null, showAccount: (provider: ProviderId, account: HubAccount) => void): HTMLElement[] {
-  const all = endings(snapshot);
+/** The dates of the subscriptions, the soonest on top; a press leads to the account. */
+function dateList(snapshot: HubSnapshot | null, showAccount: (provider: ProviderId, account: HubAccount) => void): HTMLElement[] {
+  const all = accountDates(snapshot);
   if (!all.length) return [];
   const head = el("div", "head");
-  head.append(el("h2", "", t("end.title")));
+  head.append(el("h2", "", t("planDate.title")));
   const list = el("div", "rows");
-  all.forEach(({ provider, account, end }, i) => {
+  all.forEach(({ provider, account, date }, i) => {
     const title = `${getProviderDef(provider).name} · ${displayName(account)}`;
     const row = el("div", "row");
     const open = el("button", "row-main");
     open.type = "button";
-    open.dataset.key = `ending-${i}`;
-    open.setAttribute("aria-label", `${title}, ${endText(end)}`);
-    const mark = endMark(end);
-    open.append(providerIcon(provider), el("span", "row-name ell", title), ...(mark ? [el("span", "ending", mark)] : []), el("b", "fig", endDay(end)));
+    open.dataset.key = `plan-date-${i}`;
+    open.setAttribute("aria-label", `${title}, ${planDateText(date)}`);
+    open.append(providerIcon(provider), el("span", "row-name ell", title), el("span", "due", planDateMark(date, true)), el("b", "fig", dayText(dayAhead(date))));
     open.onclick = (ev) => {
       // Else this same click would close the detail that it opens.
       ev.stopPropagation();
       showAccount(provider, account);
     };
-    row.append(open, ...planPageButton("btn", provider, account, `ending-${i}-check`));
+    row.append(open, ...planPageButton("btn", provider, account, `plan-date-${i}-check`));
     list.append(row);
   });
   return [head, list];
 }
 
 /**
- * What runs out, over all accounts: the reset tickets, the first to expire on top, one line each, and below them the
+ * What comes next, over all accounts: the reset tickets, the first to expire on top, one line each, and below them the
  * subscriptions. Using a ticket stays on opencodex's page, which asks the person signed in there.
  */
 export function renderCoupons(
@@ -77,6 +76,6 @@ export function renderCoupons(
       line.title = line.textContent ?? "";
       root.append(line);
     }
-    root.append(...endList(snapshot, showAccount));
+    root.append(...dateList(snapshot, showAccount));
   });
 }
