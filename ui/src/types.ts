@@ -62,6 +62,7 @@ export interface Tickets {
 export interface HubRow {
   pauseDetails?: { reason?: string; pausedAt?: number };
   pauseEvidence?: { message?: string };
+  priority?: number;
 }
 
 /** The account's state, under opencodex's names (`acctTable.flag.*`). */
@@ -107,6 +108,23 @@ export interface HubAccount {
   refused?: { model: string; since: number; passes?: string | null; says?: string | null } | null;
   tickets?: Tickets | null;
   hub?: HubRow | null;
+  /** What the Hub's reader can do with it for this window; an older reader says nothing. */
+  can?: AccountAct[];
+  /** The Hub holds it blocked, and a later reading contradicts that, as after a payment. */
+  blockEnded?: boolean;
+}
+
+export type AccountAct = "signIn" | "pause" | "order";
+export type AccountChange = { pause: boolean } | { order: number };
+
+/** A sign-in that the Hub began. `code` is one to type on the provider's page; `pastes` when that page shows one instead. */
+export interface SignIn {
+  id: string;
+  state: "waiting" | "done" | "failed";
+  reason?: string | null;
+  url?: string | null;
+  code?: string | null;
+  pastes: boolean;
 }
 
 /** A provider of which no account can go on. */
@@ -128,6 +146,8 @@ export interface HubSnapshot {
   models?: Partial<Record<ClientId, HubModel[]>> | null;
   answered?: Partial<Record<ClientId, Answered | null>> | null;
   modelMap?: ModelMap | null;
+  /** The providers of which an account can be added from here. */
+  signsIn?: ProviderId[] | null;
 }
 
 /** The programs of this computer that ask the Hub. */

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { translateBackendError } from "../src/i18n";
 import { headline, planOf, quotaPools } from "../src/providers";
-import { accountState, canSwitchTo, figure, gapLine, isOldReading, isUnread, providerNotice, readingNote, refreshResult, rowFigure } from "../src/state";
+import { accountState, can, canSwitchTo, figure, gapLine, isOldReading, isUnread, providerNotice, readingNote, refreshResult, rowFigure } from "../src/state";
 import type { AccountFlag, HubAccount, HubSnapshot } from "../src/types";
 import recorded from "./hub-accounts.json";
 import { useKorean } from "./locale";
@@ -70,6 +70,28 @@ test("a switch is offered wherever opencodex accepts it", () => {
   expect(translateBackendError("err:switch_failed:502:")).toBe("전환 실패 (HTTP 502)");
 });
 
+test("the window does with an account what the Hub's reader names, and nothing where an older one is silent", () => {
+  expect(can(account("reauth", { can: ["signIn", "pause"] }), "signIn")).toBe(true);
+  expect(can(account("reauth", { can: ["pause"] }), "signIn")).toBe(false);
+  expect(can(account("reauth"), "signIn")).toBe(false);
+  // Fewer than four characters of an id could mean another account.
+  expect(can(account("reauth", { can: ["signIn"], idSuffix: "a01" }), "signIn")).toBe(false);
+  expect(translateBackendError("err:sign_in:409:sign_in_open")).toBe("opencodex에서 시작한 로그인이 아직 열려 있습니다");
+  expect(translateBackendError("err:account:502:no_answer")).toBe("계정을 바꾸지 못했습니다 (HTTP 502)");
+});
+
+test("only a block that a reading contradicts asks whether it was paid", () => {
+  const said = (flag: AccountFlag) => rowFigure(account(flag, { blockEnded: true, backAt: at(17) }), "anthropic").said;
+  expect((["rateLimited", "quotaLimited", "refused", "reauth", "paused"] as const).map(said)).toEqual(["결제했으면", "결제했으면", "요청 거부됨", "다시 로그인 필요", "일시 중지"]);
+  // Simply used up: the figure and the time left stay, whatever the Hub's reader says.
+  const full = { usedPercent: 100, backAt: at(16), quota: { fiveHourPercent: 100, fiveHourResetAt: at(16), weeklyPercent: 40 } };
+  for (const blockEnded of [undefined, false, true]) {
+    expect(rowFigure(account("quotaExhausted", { ...full, blockEnded }), "anthropic")).toEqual({ said: "100% 사용", share: true, resetAt: at(16) });
+  }
+  expect(rowFigure(account("rateLimited", { backAt: at(15) }), "anthropic")).toEqual({ said: "요청 제한", share: false, resetAt: at(15) });
+  expect(rowFigure(account("ok", { blockEnded: true, usedPercent: 20, quota: { weeklyPercent: 20 } }), "anthropic").said).toBe("20% 사용");
+});
+
 test("numbers of an earlier time say so, why no new ones came, and from when they are", () => {
   const failed = account("warning", { quotaFailure: "rate_limited", quota: { weeklyPercent: 97, updatedAt: at(12, 7) } });
   expect(isOldReading(failed)).toBe(true);
@@ -103,7 +125,7 @@ test("the line of an account has one figure: what is used, when it returns, or w
   expect(figure(account("ok", { quota, usedPercent: 71.4 }), "anthropic")).toBe("71% 사용");
   expect(figure(account("quotaExhausted", { quota, usedPercent: 100, backAt: at(17, 10) }), "anthropic")).toBe("17:10 초기화");
   expect(figure(account("quotaExhausted", { backAt: at(20, 0, 30) }), "anthropic")).toBe("12월 30일 20:00 초기화");
-  expect((["rateLimited", "refused", "reauth", "paused", "stale"] as const).map((flag) => figure(account(flag), "anthropic"))).toEqual(["요청 제한", "요청 거부됨", "재로그인 필요", "일시 중지", "할당량 미확인"]);
+  expect((["rateLimited", "refused", "reauth", "paused", "stale"] as const).map((flag) => figure(account(flag), "anthropic"))).toEqual(["요청 제한", "요청 거부됨", "다시 로그인 필요", "일시 중지", "할당량 미확인"]);
 });
 
 test("an account's line counts down to the reset of the share it shows, and to its return once used up", () => {

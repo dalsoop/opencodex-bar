@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 import { displayName, getProviderDef } from "./providers";
-import { accountState, canSwitchTo, outLine } from "./state";
+import { accountState, can, canSwitchTo, outLine } from "./state";
 import type {
   Answered,
   ClientId,
@@ -72,6 +72,7 @@ export function answering(state: ClientState, snap: Snap): { model?: HubModel; p
 export type Way =
   | { kind: "route" | "coupons" | "undoMap"; label: string }
   | { kind: "account"; label: string; provider: ProviderId; account: HubAccount; name: string }
+  | { kind: "signIn"; label: string; provider: ProviderId; account: HubAccount }
   | { kind: "page"; label: string; provider: ProviderId };
 
 /** What keeps a program from getting an answer, and what helps. */
@@ -99,6 +100,8 @@ export function blocked(state: ClientState, snap: Snap): Block | null {
     const changed = state.client === "claude" && mapChange(snap);
     // Another model is his to choose in the tab for models; none is put forward here.
     const ways: Way[] = changed ? [{ kind: "undoMap", label: t("action.undo") }] : [];
+    const signedOut = accounts.find((a) => a.flag === "reauth" && can(a, "signIn"));
+    if (signedOut) ways.push({ kind: "signIn", label: t("act.signIn"), provider, account: signedOut });
     if (tickets) ways.push({ kind: "coupons", label: t("block.coupons") });
     if (!ways.length) ways.push(toOwn);
     return {
@@ -121,7 +124,9 @@ export function blocked(state: ClientState, snap: Snap): Block | null {
     why: active.flag === "reauth" ? t("block.signedOutWhy") : said.why,
     ways: [
       ...(other ? [{ kind: "account", label: t("block.switchTo", { name: displayName(other) }), provider, account: other, name: displayName(other) } as const] : []),
-      { kind: "page", label: said.way, provider },
+      active.flag === "reauth" && can(active, "signIn")
+        ? { kind: "signIn", label: t("act.signIn"), provider, account: active }
+        : { kind: "page", label: said.way, provider },
     ],
   };
 }

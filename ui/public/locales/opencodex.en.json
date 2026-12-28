@@ -31,7 +31,6 @@
   "acctTable.flag.ok": "Healthy",
   "acctTable.flag.paused": "Paused",
   "acctTable.flag.verify": "Verification needed",
-  "acctTable.flag.reauth": "Sign-in needed",
   "acctTable.flag.rateLimited": "Rate limited",
   "acctTable.flag.quotaLimited": "Quota cooldown",
   "acctTable.flag.quotaExhausted": "Quota exhausted",

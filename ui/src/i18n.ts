@@ -89,15 +89,11 @@ export function translateBackendError(raw: unknown): string {
     return t(key) === key ? t("error.client.not_written") : t(key);
   }
   if (s.startsWith("err:plan_dates:")) return t(`error.plan_dates.${s.slice("err:plan_dates:".length)}`);
-  if (s.startsWith("err:model_map:")) {
-    const [status, reason] = s.slice("err:model_map:".length).split(":");
-    const key = `error.map.${reason}`;
-    return reason && t(key) !== key ? t(key) : t("error.map", { status });
-  }
-  if (s.startsWith("err:model_list:")) {
-    const [status, reason] = s.slice("err:model_list:".length).split(":");
-    const key = `error.models.${reason}`;
-    return reason && t(key) !== key ? t(key) : t("error.models", { status });
+  const [, what, status, reason] = s.match(/^err:(model_map|model_list|sign_in|account):([^:]*):(.*)$/) ?? [];
+  if (what) {
+    const words = { model_map: "error.map", model_list: "error.models", sign_in: "error.signIn", account: "error.account" }[what] ?? "";
+    const key = `${words}.${reason}`;
+    return reason && t(key) !== key ? t(key) : t(words, { status });
   }
   if (s.startsWith("err:switch_failed:")) {
     const [status, ...reason] = s.slice("err:switch_failed:".length).split(":");
