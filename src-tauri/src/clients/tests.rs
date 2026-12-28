@@ -206,3 +206,11 @@ fn a_link_and_the_rights_of_the_file_stay() {
     assert_eq!(fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o640);
     assert_eq!(fs::metadata(&home.1.kept).unwrap().permissions().mode() & 0o777, 0o600);
 }
+
+#[test]
+fn the_window_and_the_core_name_a_wish_alike() {
+    let read = |json: &str| serde_json::from_str::<Wish>(json).unwrap();
+    assert_eq!(read(r#"{"route":"own"}"#), Wish::Route(Route::Own));
+    assert_eq!(read(r#"{"model":"opus"}"#), Wish::Model("opus".into()));
+    assert_eq!(read(r#""undo""#), Wish::Undo);
+}

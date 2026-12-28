@@ -1,0 +1,417 @@
+import {
+  ALL_CLAUDE,
+  PROGRAMS,
+  answering,
+  blocked,
+  isCut,
+  lastAnswer,
+  mapChange,
+  modelName,
+  modelsFor,
+  replaceable,
+  shorterWindow,
+  whyNotEverywhere,
+  whyNotHere,
+  type Way,
+} from "./connection";
+import { byId, el, providerIcon } from "./dom";
+import { getLocale, t, translateBackendError } from "./i18n";
+import { clock, displayName, getProviderDef } from "./providers";
+import { accountState } from "./state";
+import { changeClient, changeModelMap, clientStates } from "./tauri";
+import type { ClientId, ClientState, HubAccount, HubModel, HubSnapshot, MapWish, ProviderId, Route } from "./types";
+
+/** What the program tab needs of the rest of the window. */
+export interface Host {
+  snapshot(): HubSnapshot | null;
+  setSnapshot(snapshot: HubSnapshot): void;
+  redraw(): void;
+  showPrograms(): void;
+  showAccounts(provider: ProviderId): void;
+  showCoupons(): void;
+  openAccountsPage(provider: ProviderId): void;
+  switchAccount(provider: ProviderId, account: HubAccount, name: string): Promise<void>;
+}
+
+/** The question that is open: a new connection, or a model and for whom it shall answer. */
+type Ask =
+  | { kind: "route"; to: Route }
+  | { kind: "model"; model: HubModel; where: "all" | "here"; from: string };
+
+let states: ClientState[] = [];
+let shown: ClientId = "claude";
+let ask: Ask | null = null;
+let busy = false;
+let problem = "";
+
+const program = (state: ClientState): string => PROGRAMS[state.client].name;
+const current = (): ClientState | undefined => states.find((s) => s.client === shown);
+
+/** A phone has neither program: then there is no tab for them. */
+export const hasPrograms = (): boolean => states.length > 0;
+
+/** Reads the settings files again: the programs and other tools write them too. */
+export async function readPrograms(): Promise<void> {
+  states = await clientStates().catch(() => states);
+}
+
+/** What the tab says beside its name: that a program gets no answer, or that another model answers for Claude. */
+export function programsMark(snap: HubSnapshot | null): HTMLElement | null {
+  const mark = states.map((s) => blocked(s, snap)?.mark).find(Boolean);
+  if (mark) return el("span", "mark bad", mark);
+  return mapChange(snap) ? el("span", "mark", t("mark.changed")) : null;
+}
+
+/** Forgets the open question when the tab is left. */
+export function leavePrograms(): void {
+  ask = null;
+  problem = "";
+}
+
+async function run(host: Host, change: () => Promise<void>): Promise<void> {
+  if (busy) return;
+  busy = true;
+  problem = "";
+  host.redraw();
+  try {
+    await change();
+    ask = null;
+  } catch (e) {
+    problem = translateBackendError(e);
+    await readPrograms();
+  }
+  busy = false;
+  host.redraw();
+}
+
+const changeMap = (host: Host, wish: MapWish): Promise<void> => changeModelMap(wish).then(host.setSnapshot);
+
+function undoMap(host: Host): Promise<void> {
+  const change = mapChange(host.snapshot());
+  return run(host, async () => {
+    if (change) await changeMap(host, { from: change.from, to: null, was: change.to });
+  });
+}
+
+const undoHere = (host: Host, state: ClientState): Promise<void> =>
+  run(host, async () => {
+    states = await changeClient(state.client, "undo");
+  });
+
+function confirmed(host: Host, state: ClientState, asked: Ask): Promise<void> {
+  return run(host, async () => {
+    if (asked.kind === "model" && asked.where === "all") {
+      await changeMap(host, { from: asked.from, to: asked.model.id, was: null });
+    } else {
+      states = await changeClient(state.client, asked.kind === "route" ? { route: asked.to } : { model: asked.model.id });
+    }
+  });
+}
+
+function open(host: Host, next: Ask | null): void {
+  ask = next;
+  problem = "";
+  host.redraw();
+  // A question that opened below the fold comes into view.
+  document.querySelector("#view-programs .ask")?.scrollIntoView({ block: "nearest" });
+}
+
+function askModel(host: Host, state: ClientState, model: HubModel, all = false): void {
+  const snap = host.snapshot();
+  const everywhere = state.client === "claude" && !whyNotEverywhere(snap, model, all);
+  const from = all ? ALL_CLAUDE : (replaceable(snap, model, state.model)[0]?.id ?? "");
+  open(host, { kind: "model", model, where: everywhere ? "all" : "here", from });
+}
+
+/* ── parts ── */
+
+/** A button that keeps the keyboard's place when the pane is drawn again. */
+function button(className: string, label: string, key: string, act: () => void): HTMLButtonElement {
+  const node = el("button", className, label);
+  node.type = "button";
+  node.dataset.key = key;
+  node.disabled = busy;
+  node.onclick = act;
+  return node;
+}
+
+function box(className: string, ...parts: (HTMLElement | null)[]): HTMLElement {
+  const node = el("div", className);
+  node.append(...parts.filter((part) => part !== null));
+  return node;
+}
+
+function follow(host: Host, state: ClientState, way: Way): void {
+  switch (way.kind) {
+    case "route":
+      return open(host, { kind: "route", to: "own" });
+    case "go-on":
+      return askModel(host, state, way.model, true);
+    case "undoMap":
+      return void undoMap(host);
+    case "coupons":
+      return host.showCoupons();
+    case "account":
+      return void host.switchAccount(way.provider, way.account, way.name);
+    case "page":
+      return host.openAccountsPage(way.provider);
+  }
+}
+
+function blockBox(host: Host, state: ClientState): HTMLElement | null {
+  const block = blocked(state, host.snapshot());
+  if (!block) return null;
+  const ways = block.ways.map((way, i) => button(i ? "way" : "btn main", way.label, `way-${way.kind}`, () => follow(host, state, way)));
+  const node = box("alert", el("h2", "", block.title), el("p", "", block.why), ask ? null : box("acts", ...ways));
+  node.setAttribute("role", "alert");
+  return node;
+}
+
+/** The change of the Hub's model map in force: it reaches every computer, so every computer shows it with its way back. */
+function mapBox(host: Host): HTMLElement | null {
+  const snap = host.snapshot();
+  const change = mapChange(snap);
+  if (!change) return null;
+  const models = modelsFor(snap, "claude");
+  const nameOf = (id: string): string => modelName(models.find((m) => m.id === id) ?? { id, provider: "" });
+  const what = change.from === ALL_CLAUDE ? t("map.all", { to: nameOf(change.to) }) : t("map.one", { from: nameOf(change.from), to: nameOf(change.to) });
+  const text = box("done-text", el("b", "", what), el("small", "", t("map.reach", { time: clock(change.at) })));
+  if (change.kept?.length) text.append(el("small", "", t("map.kept", { models: change.kept.map(nameOf).join(", ") })));
+  return box("done map", text, button("btn", t("action.undo"), "undo-map", () => void undoMap(host)));
+}
+
+function doneBox(host: Host, state: ClientState): HTMLElement | null {
+  if (state.changedElsewhere) return el("p", "note pad", t("prog.changedElsewhere"));
+  if (!state.last) return null;
+  const { route, model, at } = state.last;
+  const what = route ? t(route === "own" ? "done.own" : "done.opencodex") : t("done.model", { model: model ?? "" });
+  const text = box("done-text", el("b", "", what), el("small", "", t("done.here", { time: clock(at) })));
+  return box("done", text, button("btn", t("action.undo"), "undo", () => void undoHere(host, state)));
+}
+
+function routeSwitch(host: Host, state: ClientState): HTMLElement {
+  const group = el("div", "seg");
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", t("prog.connection"));
+  for (const to of ["opencodex", "own"] as const) {
+    const on = state.route === to;
+    const choice = button(on ? "on" : "", t(`route.${to}`), `route-${to}`, () => {
+      if (!on) open(host, { kind: "route", to });
+    });
+    choice.setAttribute("aria-pressed", String(on));
+    if (to === "opencodex" && !state.canOpencodex) {
+      choice.disabled = true;
+      choice.title = t("route.noAddress");
+    }
+    group.append(choice);
+  }
+  return box("head", el("h2", "", t("prog.connection")), group);
+}
+
+function facts(rows: [string, string, HTMLElement | null][]): HTMLElement {
+  const list = el("dl", "facts");
+  for (const [label, value, side] of rows) {
+    const shownValue = el("span", "v ell", value);
+    shownValue.title = value;
+    const cell = el("dd");
+    cell.append(shownValue, side ?? el("span", "s"));
+    list.append(el("dt", "", label), cell);
+  }
+  return list;
+}
+
+function factsCard(state: ClientState, snap: HubSnapshot | null): HTMLElement {
+  const asked: [string, string, HTMLElement] = [t("fact.asked"), state.model ?? t("fact.programDefault", { program: program(state) }), el("span", "s", t("fact.newHere"))];
+  if (state.route === "other") {
+    return box("fcard", facts([asked, [t("fact.where"), state.other ?? "", null]]), el("p", "note", t("prog.other")));
+  }
+  if (state.route === "own") {
+    const own = t(`route.own.${state.client}`);
+    const signIn = state.signedIn === null ? null : el("span", state.signedIn ? "s ok" : "s bad", t(state.signedIn ? "fact.signedIn" : "fact.notSignedIn"));
+    const note = state.canOpencodex ? `prog.ownQuota.${state.client}` : "route.noAddress";
+    return box("fcard", facts([asked, [t("fact.where"), own, signIn]]), el("p", "note", t(note)));
+  }
+  const last = lastAnswer(state.client, snap);
+  if (last) {
+    const other = last.asked && last.asked !== last.served;
+    const flag = last.account && !isCut(snap) && accountState(last.account);
+    return box(
+      "fcard",
+      facts([
+        asked,
+        [t("fact.served"), last.served, el("span", "s", other ? t("fact.insteadOf", { model: last.asked }) : clock(last.at))],
+        [t("fact.account"), last.name, flag ? el("span", `s ${flag.tone}`, flag.word) : null],
+      ]),
+      el("p", "note", t("fact.allMacs"))
+    );
+  }
+  const { provider } = answering(state, snap);
+  const accounts = snap?.providers?.[provider] ?? [];
+  const index = accounts.findIndex((a) => a.active);
+  if (index < 0) return box("fcard", facts([asked]));
+  const { word, tone } = accountState(accounts[index]);
+  return box("fcard", facts([asked, [t("fact.active", { name: getProviderDef(provider).name }), displayName(accounts[index], index), el("span", `s ${tone}`, word)]]));
+}
+
+function actions(host: Host, state: ClientState, asked: Ask, label: string): HTMLElement {
+  return box(
+    "acts end",
+    button("btn", t("action.cancel"), "cancel", () => open(host, null)),
+    button("btn main", busy ? t("prog.changing") : label, "yes", () => void confirmed(host, state, asked))
+  );
+}
+
+/** What a new connection does to the work that runs, before it is made. */
+function askRoute(host: Host, state: ClientState, asked: Extract<Ask, { kind: "route" }>): HTMLElement {
+  const own = asked.to === "own";
+  const { client } = state;
+  const rows = el("dl", "");
+  const row = (label: string, text: string, tone = ""): void => rows.append(el("dt", "", label), el("dd", tone, text));
+  row(t("ask.running"), t(`ask.running.${client}`));
+  if (own && client === "claude") row(t("ask.otherModels"), t("ask.otherModels.claude"));
+  if (own) {
+    if (state.signedIn === false) row(t("ask.account"), t(`ask.noSignIn.${client}`), "bad");
+    else row(t("ask.account"), t(state.signedIn ? `ask.ownAccount.${client}` : "ask.unknownSignIn"));
+  } else {
+    row(t("ask.account"), t("ask.hubAccount"));
+  }
+  const title = t(own ? "ask.own" : "ask.opencodex", { program: program(state) });
+  return box("ask", el("h2", "", title), rows, actions(host, state, asked, t(own ? "prog.toOwn" : "prog.toOpencodex")));
+}
+
+function choice(host: Host, on: boolean, title: string, text: string, why: string, key: string, pick: () => void): HTMLElement {
+  const node = button(on ? "pick on" : "pick", "", key, () => {
+    pick();
+    host.redraw();
+  });
+  node.setAttribute("role", "radio");
+  node.setAttribute("aria-checked", String(on));
+  node.disabled ||= Boolean(why);
+  node.append(el("span", "rad"), box("pick-text", el("b", "", title), el("small", "", why || text)));
+  return node;
+}
+
+function askWhere(host: Host, state: ClientState, asked: Extract<Ask, { kind: "model" }>): HTMLElement {
+  const snap = host.snapshot();
+  const { model } = asked;
+  const all = asked.from === ALL_CLAUDE;
+  const notHere = whyNotHere(state, model);
+  const parts: (HTMLElement | null)[] = [];
+  let possible = !notHere;
+  if (state.client === "claude") {
+    const notAll = whyNotEverywhere(snap, model, all);
+    possible = asked.where === "all" ? !notAll : !notHere;
+    parts.push(
+      choice(host, asked.where === "all", t("pick.all"), t(state.route !== "opencodex" ? "pick.allButHere" : all ? "pick.allText" : "pick.oneText"), notAll, "all", () => (asked.where = "all")),
+      choice(host, asked.where === "here", t("pick.here"), t("pick.hereText"), notHere, "here", () => (asked.where = "here"))
+    );
+    if (asked.where === "all" && !notAll && !all) {
+      const select = el("select", "input");
+      select.dataset.key = "from";
+      for (const m of replaceable(snap, model, state.model)) select.append(new Option(modelName(m), m.id, false, m.id === asked.from));
+      select.onchange = () => {
+        asked.from = select.value;
+        host.redraw();
+      };
+      const label = el("label", "from");
+      label.append(el("span", "", t("pick.from")), select);
+      parts.splice(1, 0, label);
+    }
+    const most = asked.where === "all" && !notAll ? shorterWindow(snap, asked.from, model) : null;
+    if (most) {
+      const size = new Intl.NumberFormat(getLocale(), { notation: "compact" }).format(most);
+      parts.push(el("p", "note", t("pick.window", { size })));
+    }
+  } else {
+    parts.push(el("p", "note", notHere || t("pick.codexText")));
+  }
+  const act = actions(host, state, asked, t("prog.change"));
+  if (!possible) act.querySelector<HTMLButtonElement>(".main")!.disabled = true;
+  return box("ask", el("h2", "", t(all ? "ask.goOn" : "ask.model", { model: modelName(model) })), ...parts, act);
+}
+
+function modelList(host: Host, state: ClientState): HTMLElement[] {
+  const snap = host.snapshot();
+  const models = modelsFor(snap, state.client);
+  const head = box("head", el("h2", "", t("prog.models")));
+  if (!models.length) return [head, el("p", "note pad", t(!snap ? "pws.accountsLoading" : isCut(snap) ? "pick.cut" : "prog.noModels"))];
+  const now = state.route === "other" ? undefined : answering(state, snap).model;
+  const list = el("div", "models");
+  for (const provider of new Set(models.map((m) => m.provider))) {
+    const accounts = snap?.providers?.[provider] ?? [];
+    const active = accounts.find((a) => a.active);
+    const out = snap?.out?.[provider];
+    const { word, tone } = active ? accountState(active) : { word: "", tone: "off" };
+    const share = active?.flag === "ok" ? t("quota.usedPercent", { pct: Math.round(active.usedPercent ?? 0) }) : word;
+    const side = out
+      ? el("span", "s bad", t(out.usedUp ? "block.usedUpShort" : "block.noneShort"))
+      : el("span", active?.flag === "ok" ? "s" : `s ${tone}`, share);
+    list.append(box("mg", providerIcon(provider, !out), el("span", "", getProviderDef(provider).name), side));
+    for (const model of models.filter((m) => m.provider === provider)) {
+      const on = model.id === now?.id;
+      const row = button(on ? "mr on" : "mr", "", `model-${model.id}`, () => askModel(host, state, model));
+      row.append(el("span", "n ell", modelName(model)));
+      if (on) row.append(el("span", "badge", t("prog.now")));
+      row.disabled ||= Boolean(out) || on;
+      if (on) row.setAttribute("aria-current", "true");
+      list.append(row);
+      if (ask?.kind === "model" && ask.from !== ALL_CLAUDE && ask.model.id === model.id) list.append(askWhere(host, state, ask));
+    }
+  }
+  return [head, list];
+}
+
+/** The programs of this computer in the place of the providers. */
+export function renderProgramRail(host: Host): void {
+  const list = byId<HTMLElement>("rail-list");
+  list.innerHTML = "";
+  for (const state of states) {
+    const on = state.client === shown;
+    const block = blocked(state, host.snapshot());
+    const row = button(on ? "ri on" : "ri", "", `prog-${state.client}`, () => {
+      shown = state.client;
+      host.showPrograms();
+    });
+    if (on) row.setAttribute("aria-current", "true");
+    const route = state.trouble ? t(`prog.trouble.${state.trouble}.short`) : t(`route.${state.route}`);
+    const sub = box("ri-sub", el("span", "", route), block ? el("span", "mark bad", block.mark) : null);
+    row.append(box("ri-top", providerIcon(PROGRAMS[state.client].provider), el("span", "ri-name ell", program(state))), sub);
+    list.append(row);
+  }
+}
+
+export function renderPrograms(host: Host): void {
+  const root = byId<HTMLElement>("view-programs");
+  const key = document.activeElement instanceof HTMLElement && root.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+  root.innerHTML = "";
+  const state = current();
+  if (!state) return;
+  const { provider } = PROGRAMS[state.client];
+  root.append(box("idrow", providerIcon(provider), el("span", "id-name ell", program(state))));
+  if (problem) {
+    const said = box("notice warn", el("span", "", problem));
+    said.setAttribute("role", "alert");
+    root.append(said);
+  }
+  if (state.client === "claude") root.append(...[mapBox(host)].filter((part) => part !== null));
+  if (state.trouble) {
+    root.append(el("p", "note pad", t(`prog.trouble.${state.trouble}`, { program: program(state) })));
+    return;
+  }
+  const accounts = answering(state, host.snapshot()).provider;
+  const parts = [
+    doneBox(host, state),
+    blockBox(host, state),
+    // "Go on with …" is asked where it was pressed, any other model at its row in the list.
+    ask?.kind === "model" && ask.from === ALL_CLAUDE ? askWhere(host, state, ask) : null,
+    routeSwitch(host, state),
+    ask?.kind === "route" ? askRoute(host, state, ask) : null,
+    factsCard(state, host.snapshot()),
+    state.route === "opencodex"
+      ? box("under", button("way", t("prog.accounts", { name: getProviderDef(accounts).name }), "accounts", () => host.showAccounts(accounts)))
+      : null,
+    ...modelList(host, state),
+  ];
+  root.append(...parts.filter((part) => part !== null));
+  if (key) root.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+}

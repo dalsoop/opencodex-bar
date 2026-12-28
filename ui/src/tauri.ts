@@ -1,7 +1,11 @@
 import type {
   AppConfig,
+  ClientId,
+  ClientState,
+  ClientWish,
   GetStateResponse,
   HubSnapshot,
+  MapWish,
   ProviderId,
   ReloadResponse,
 } from "./types";
@@ -46,6 +50,18 @@ export function togglePin(provider: ProviderId): Promise<AppConfig> {
 
 export function switchAccount(provider: ProviderId, idSuffix: string): Promise<HubSnapshot> {
   return window.__TAURI__.core.invoke<HubSnapshot>("switch_account", { provider, idSuffix });
+}
+
+export function clientStates(): Promise<ClientState[]> {
+  return window.__TAURI__.core.invoke<ClientState[]>("client_states");
+}
+
+export function changeClient(client: ClientId, wish: ClientWish): Promise<ClientState[]> {
+  return window.__TAURI__.core.invoke<ClientState[]>("change_client", { client, wish });
+}
+
+export function changeModelMap(wish: MapWish): Promise<HubSnapshot> {
+  return window.__TAURI__.core.invoke<HubSnapshot>("change_model_map", { wish });
 }
 
 export function resizePopover(height: number): Promise<void> {

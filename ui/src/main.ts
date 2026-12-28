@@ -1,6 +1,7 @@
+import { renderCoupons, ticketCount } from "./couponPane";
 import { ticketLines } from "./coupons";
+import { TICKET_SVG, bar, byId, el, providerIcon, svgSpan } from "./dom";
 import { getLocale, setLocale, t, translateBackendError } from "./i18n";
-import { getProviderIconSvg } from "./icons";
 import {
   DEFAULT_HUB,
   DEFAULT_PINNED,
@@ -12,8 +13,16 @@ import {
   quotaTone,
   resetText,
   resolveProviders,
-  type Tone,
 } from "./providers";
+import {
+  hasPrograms,
+  leavePrograms,
+  programsMark,
+  readPrograms,
+  renderProgramRail,
+  renderPrograms,
+  type Host,
+} from "./programs";
 import {
   accountState,
   canSwitchTo,
@@ -48,6 +57,8 @@ import type {
 
 let currentConfig: AppConfig | null = null;
 let currentSnapshot: HubSnapshot | null = null;
+type Tab = "accounts" | "programs" | "coupons";
+let tab: Tab = "accounts";
 let settingsOpen = false;
 let switching = false;
 /** What the last refresh or switch brought, shown in the footer until the next reading. */
@@ -57,53 +68,7 @@ let selectedProviderId: ProviderId | null = null;
 
 const STAR_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.9l1.85 3.86 4.2.57-3.07 2.94.76 4.2L8 11.42l-3.74 2.05.76-4.2L1.95 6.33l4.2-.57z"/></svg>';
-const TICKET_SVG =
-  '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.2c0-.7.5-1.2 1.2-1.2h9.6c.7 0 1.2.5 1.2 1.2v1.3a1.5 1.5 0 000 3v1.3c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2V9.5a1.5 1.5 0 000-3z"/><path d="M9.8 4.6v6.8" stroke-dasharray="1.4 1.4"/></svg>';
-
 const CHECK_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>';
-
-function byId<T extends HTMLElement>(id: string): T {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`Missing element #${id}`);
-  return el as T;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  // WebKit breaks a line inside "12:49" and after "(", also with `word-break: keep-all`: such a word stays whole.
-  text?.split(/(\S*[:(]\d\S*)/).forEach((part, i) => {
-    const whole = Object.assign(document.createElement("span"), { className: "whole", textContent: part });
-    node.append(i % 2 ? whole : part);
-  });
-  return node;
-}
-
-/** Inline SVG wrapper. Only static markup from this bundle is ever passed in. */
-function svgSpan(className: string, svg: string): HTMLSpanElement {
-  const span = el("span", className);
-  span.setAttribute("aria-hidden", "true");
-  span.innerHTML = svg;
-  return span;
-}
-
-/** Monochrome provider mark: inherits the text color, muted when `live` is false. */
-function providerIcon(id: ProviderId, live = true): HTMLSpanElement {
-  return svgSpan(live ? "prov-ico" : "prov-ico off", getProviderIconSvg(id));
-}
-
-/** A meter of the used share. A little use still shows, as in opencodex; none stays empty. */
-function bar(used: number, tone: Tone, className = ""): HTMLDivElement {
-  const track = el("div", `bar ${tone} ${className}`.trim());
-  const fill = el("i");
-  fill.style.width = used > 0 ? `${Math.min(100, Math.max(4, Math.round(used)))}%` : "0";
-  track.appendChild(fill);
-  return track;
-}
 
 /** An account's meter. One whose requests cannot go through counts as used up; an unknown quota is an empty track. */
 function accountBar(account: HubAccount, className = account.active ? "cur" : ""): HTMLDivElement {
@@ -142,9 +107,8 @@ function resolveSelection(ordered: readonly ProviderDef[]): ProviderDef | undefi
 
 function selectProvider(id: ProviderId): void {
   selectedProviderId = id;
-  settingsOpen = false;
-  notice = null;
-  renderMain();
+  // The settings over the coupons show this list too.
+  showTab("accounts");
 }
 
 function renderRail(ordered: readonly ProviderDef[], selected: ProviderDef | undefined): void {
@@ -385,17 +349,78 @@ function renderDetail(prov: ProviderDef | undefined): void {
   root.appendChild(list);
 }
 
+const host: Host = {
+  snapshot: () => currentSnapshot,
+  setSnapshot: (snapshot) => {
+    currentSnapshot = snapshot;
+  },
+  redraw: () => renderMain(),
+  showPrograms: () => showTab("programs"),
+  showAccounts: selectProvider,
+  showCoupons: () => showTab("coupons"),
+  openAccountsPage,
+  switchAccount: doSwitch,
+};
+
+function showTab(next: Tab): void {
+  tab = next;
+  settingsOpen = false;
+  notice = null;
+  leavePrograms();
+  renderMain();
+}
+
+function renderTabs(): void {
+  const list = byId<HTMLElement>("tabs");
+  const focused = list.contains(document.activeElement);
+  const tickets = ticketCount(currentSnapshot);
+  const extra: Record<Tab, HTMLElement | null> = {
+    accounts: null,
+    programs: programsMark(currentSnapshot),
+    coupons: tickets ? el("span", "cnt", String(tickets)) : null,
+  };
+  const tabs = (["accounts", "programs", "coupons"] as const).filter((name) => name !== "programs" || hasPrograms());
+  list.replaceChildren(
+    ...tabs.map((name, i) => {
+      const on = name === tab;
+      const node = el("button", on ? "tab on" : "tab", t(`tab.${name}`));
+      node.type = "button";
+      node.setAttribute("role", "tab");
+      node.setAttribute("aria-selected", String(on));
+      node.tabIndex = on ? 0 : -1;
+      if (extra[name]) node.append(extra[name]);
+      node.onclick = () => showTab(name);
+      node.onkeydown = (ev) => {
+        const step = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
+        if (step) showTab(tabs[(i + step + tabs.length) % tabs.length]);
+      };
+      return node;
+    })
+  );
+  if (focused) list.querySelector<HTMLElement>(".on")?.focus();
+}
+
 function renderMain(): void {
-  byId<HTMLElement>("view-main").classList.toggle("hidden", settingsOpen);
+  const views: Record<Tab, string> = { accounts: "view-main", programs: "view-programs", coupons: "view-coupons" };
+  for (const [name, id] of Object.entries(views)) byId<HTMLElement>(id).classList.toggle("hidden", settingsOpen || name !== tab);
   byId<HTMLElement>("view-settings").classList.toggle("hidden", !settingsOpen);
+  // The coupons are one list over all accounts: no rail beside it.
+  byId<HTMLElement>("shell").classList.toggle("one", tab === "coupons" && !settingsOpen);
+  renderTabs();
   const settingsBtn = byId<HTMLButtonElement>("btn-settings");
   settingsBtn.classList.toggle("active", settingsOpen);
   settingsBtn.setAttribute("aria-pressed", String(settingsOpen));
 
-  const ordered = resolveProviders(currentSnapshot, currentConfig?.pinned);
-  const selected = resolveSelection(ordered);
-  renderRail(ordered, selected);
-  if (!settingsOpen) renderDetail(selected);
+  if (tab === "programs") {
+    renderProgramRail(host);
+    if (!settingsOpen) renderPrograms(host);
+  } else {
+    const ordered = resolveProviders(currentSnapshot, currentConfig?.pinned);
+    const selected = resolveSelection(ordered);
+    renderRail(ordered, selected);
+    if (!settingsOpen && tab === "accounts") renderDetail(selected);
+    if (!settingsOpen && tab === "coupons") renderCoupons(currentSnapshot, openAccountsPage);
+  }
 
   const readAt = hasHubData() && currentSnapshot?.fetchedAt ? new Date(currentSnapshot.fetchedAt) : null;
   const time = readAt?.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -529,6 +554,11 @@ byId<HTMLButtonElement>("btn-open-adv").onclick = () => {
   openExternalUrl(`${hubBaseUrl()}/#advanced`).catch(() => {});
 };
 
+async function rereadPrograms(): Promise<void> {
+  await readPrograms();
+  renderMain();
+}
+
 async function init(): Promise<void> {
   // Listening comes first: the app's own first reading may end at any moment.
   await onSnapshotUpdated((snap) => {
@@ -536,8 +566,11 @@ async function init(): Promise<void> {
     if (snap.fetchedAt !== currentSnapshot?.fetchedAt) notice = null;
     currentSnapshot = snap;
     renderMain();
+    void rereadPrograms();
   });
-  const st = await getState();
+  // The window comes to the front each time it is opened.
+  window.addEventListener("focus", () => void rereadPrograms());
+  const [st] = await Promise.all([getState(), readPrograms()]);
   currentConfig = st.config;
   currentSnapshot = st.snapshot;
   await setLocale(currentConfig?.language || "auto");

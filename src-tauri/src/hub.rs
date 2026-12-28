@@ -174,7 +174,24 @@ pub struct HubSnapshot {
     /// The providers of which no account can go on.
     #[serde(default)]
     pub out: HashMap<String, Out>,
+    #[serde(flatten)]
+    pub beside: Beside,
     pub error: Option<String>,
+}
+
+/// What the Hub says beside the accounts. It goes on to the window as it is; a Hub that does not say it leaves it out.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Beside {
+    /// The models each program can ask for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<serde_json::Value>,
+    /// What was asked last and who answered, over all computers with the same key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered: Option<serde_json::Value>,
+    /// The models the Hub answers in place of others, for everybody who asks it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_map: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -420,13 +437,15 @@ fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>, now_ms: i64) ->
 #[derive(Deserialize)]
 struct RawHubResponse {
     providers: HashMap<String, Vec<HubAccount>>,
+    #[serde(flatten)]
+    beside: Beside,
 }
 
-/// Address of the accounts read. `force` asks the Hub to read the providers again instead of
-/// answering from what it holds; only a person's refresh sends it, never the poll.
 /// Longer than the Hub gives a provider that does not answer: the accounts must show then too.
 const HUB_TIMEOUT: Duration = Duration::from_secs(25);
 
+/// Address of the accounts read. `force` asks the Hub to read the providers again instead of
+/// answering from what it holds; only a person's refresh sends it, never the poll.
 fn hub_accounts_url(hub_base: &str, force: bool) -> String {
     let base = format!("{}/v1/hub-accounts", hub_base.trim_end_matches('/'));
     if force {
@@ -436,52 +455,14 @@ fn hub_accounts_url(hub_base: &str, force: bool) -> String {
     }
 }
 
-pub async fn fetch_hub_snapshot(
-    cfg: &AppConfig,
-    cached_creds: Option<&ResolvedCreds>,
-    force: bool,
-) -> HubSnapshot {
-    let now_iso = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let owned;
-    let creds = match cached_creds {
-        Some(c) => c,
-        None => match resolve_creds(cfg) {
-            Some(c) => {
-                owned = c;
-                &owned
-            }
-            None => {
-                return HubSnapshot {
-                    fetched_at: now_iso,
-                    auth_source: "none".to_string(),
-                    providers: HashMap::new(),
-                    out: HashMap::new(),
-                    error: Some("err:no_auth_key".to_string()),
-                };
-            }
-        },
-    };
-
-    let url = hub_accounts_url(&cfg.hub_base, force);
-    let client = match reqwest::Client::builder()
+fn hub_request(creds: &ResolvedCreds, method: reqwest::Method, url: &str) -> Result<reqwest::RequestBuilder, String> {
+    let client = reqwest::Client::builder()
         .timeout(HUB_TIMEOUT)
         .user_agent("opencodex-bar/0.1")
         .build()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            return HubSnapshot {
-                fetched_at: now_iso,
-                auth_source: creds.source.clone(),
-                providers: HashMap::new(),
-                out: HashMap::new(),
-                error: Some(e.to_string()),
-            };
-        }
-    };
-
+        .map_err(|e| e.to_string())?;
     let mut req = client
-        .get(&url)
+        .request(method, url)
         .header("x-opencodex-hub-accounts-key", &creds.read_key)
         .header("accept", "application/json");
     if !creds.cf_id.is_empty() && !creds.cf_secret.is_empty() {
@@ -489,42 +470,58 @@ pub async fn fetch_hub_snapshot(
             .header("cf-access-client-id", &creds.cf_id)
             .header("cf-access-client-secret", &creds.cf_secret);
     }
+    Ok(req)
+}
 
-    match req.send().await {
-        Ok(resp) if resp.status().is_success() => match resp.json::<RawHubResponse>().await {
-            Ok(parsed) => {
-                let providers = normalize_accounts(parsed.providers, chrono::Utc::now().timestamp_millis());
-                HubSnapshot {
-                    fetched_at: now_iso,
-                    auth_source: creds.source.clone(),
-                    out: providers.iter().filter_map(|(id, accs)| Some((id.clone(), all_out(accs)?))).collect(),
-                    providers,
-                    error: None,
-                }
-            }
-            Err(e) => HubSnapshot {
-                fetched_at: now_iso,
-                auth_source: creds.source.clone(),
-                providers: HashMap::new(),
-                out: HashMap::new(),
-                error: Some(format!("err:json_parse:{}", e)),
-            },
-        },
-        Ok(resp) => HubSnapshot {
-            fetched_at: now_iso,
-            auth_source: creds.source.clone(),
-            providers: HashMap::new(),
-            out: HashMap::new(),
-            error: Some(format!("err:http:{}", resp.status().as_u16())),
-        },
-        Err(e) => HubSnapshot {
-            fetched_at: now_iso,
-            auth_source: creds.source.clone(),
-            providers: HashMap::new(),
-            out: HashMap::new(),
-            error: Some(format!("err:connect:{}", e)),
-        },
+async fn read_hub(url: &str, creds: &ResolvedCreds) -> Result<RawHubResponse, String> {
+    let req = hub_request(creds, reqwest::Method::GET, url)?;
+    let resp = req.send().await.map_err(|e| format!("err:connect:{}", e))?;
+    if !resp.status().is_success() {
+        return Err(format!("err:http:{}", resp.status().as_u16()));
     }
+    resp.json().await.map_err(|e| format!("err:json_parse:{}", e))
+}
+
+pub async fn fetch_hub_snapshot(
+    cfg: &AppConfig,
+    cached_creds: Option<&ResolvedCreds>,
+    force: bool,
+) -> HubSnapshot {
+    let mut snap = HubSnapshot {
+        fetched_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        auth_source: "none".to_string(),
+        providers: HashMap::new(),
+        out: HashMap::new(),
+        beside: Beside::default(),
+        error: None,
+    };
+    let Some(creds) = cached_creds.cloned().or_else(|| resolve_creds(cfg)) else {
+        snap.error = Some("err:no_auth_key".to_string());
+        return snap;
+    };
+    snap.auth_source = creds.source.clone();
+    match read_hub(&hub_accounts_url(&cfg.hub_base, force), &creds).await {
+        Ok(read) => {
+            snap.providers = normalize_accounts(read.providers, chrono::Utc::now().timestamp_millis());
+            snap.out = snap.providers.iter().filter_map(|(id, accs)| Some((id.clone(), all_out(accs)?))).collect();
+            snap.beside = read.beside;
+        }
+        Err(e) => snap.error = Some(e),
+    }
+    snap
+}
+
+/// Asks the Hub's reader for a change; a refusal is `<what>:<status>:<the reader's word for it>`.
+async fn ask_hub(cfg: &AppConfig, creds: &ResolvedCreds, path: &str, body: serde_json::Value, what: &str) -> Result<(), String> {
+    let url = format!("{}{}", hub_accounts_url(&cfg.hub_base, false), path);
+    let req = hub_request(creds, reqwest::Method::POST, &url)?.json(&body);
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    let status = resp.status();
+    if !status.is_success() {
+        let body: serde_json::Value = resp.json().await.unwrap_or_default();
+        return Err(format!("{}:{}:{}", what, status.as_u16(), body["error"].as_str().unwrap_or_default()));
+    }
+    Ok(())
 }
 
 pub async fn switch_hub_account(
@@ -533,31 +530,22 @@ pub async fn switch_hub_account(
     provider: &str,
     id_suffix: &str,
 ) -> Result<(), String> {
-    let url = format!("{}/v1/hub-accounts/switch", cfg.hub_base.trim_end_matches('/'));
-    let client = reqwest::Client::builder()
-        .timeout(HUB_TIMEOUT)
-        .user_agent("opencodex-bar/0.1")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let body = serde_json::json!({ "provider": provider, "idSuffix": id_suffix });
+    ask_hub(cfg, creds, "/switch", body, "err:switch_failed").await
+}
 
-    let mut req = client
-        .post(&url)
-        .header("x-opencodex-hub-accounts-key", &creds.read_key)
-        .header("content-type", "application/json")
-        .json(&serde_json::json!({ "provider": provider, "idSuffix": id_suffix }));
-    if !creds.cf_id.is_empty() && !creds.cf_secret.is_empty() {
-        req = req
-            .header("cf-access-client-id", &creds.cf_id)
-            .header("cf-access-client-secret", &creds.cf_secret);
-    }
+/// One entry of the Hub's model map, for everybody who asks the Hub.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MapWish {
+    pub from: String,
+    /// The model that answers in its place; `None` ends the entry.
+    pub to: Option<String>,
+    /// What the map said when the person decided. Another computer may have changed it since: the Hub compares.
+    pub was: Option<String>,
+}
 
-    let resp = req.send().await.map_err(|e| e.to_string())?;
-    let status = resp.status();
-    if !status.is_success() {
-        let body: serde_json::Value = resp.json().await.unwrap_or_default();
-        return Err(format!("err:switch_failed:{}:{}", status.as_u16(), body["error"].as_str().unwrap_or_default()));
-    }
-    Ok(())
+pub async fn change_model_map(cfg: &AppConfig, creds: &ResolvedCreds, wish: &MapWish) -> Result<(), String> {
+    ask_hub(cfg, creds, "/model-map", serde_json::json!(wish), "err:model_map").await
 }
 
 /// opencodex's pools of windows with a name of their own (`QUOTA_POOLS`), by the label of their 5-hour window.
@@ -696,6 +684,7 @@ impl HubSnapshot {
         if let (Some(_), Some(last)) = (&self.error, last) {
             self.providers = last.providers.clone();
             self.out = last.out.clone();
+            self.beside = last.beside.clone();
             self.fetched_at = last.fetched_at.clone();
         }
         self
@@ -798,6 +787,18 @@ mod account_tests {
     }
 
     #[test]
+    fn what_the_reader_says_beside_the_accounts_reaches_the_window_unchanged() {
+        let document: serde_json::Value = serde_json::from_str(RECORDED).unwrap();
+        let raw: RawHubResponse = serde_json::from_value(document.clone()).unwrap();
+        let shown = serde_json::to_value(raw.beside).unwrap();
+        for field in ["models", "answered", "modelMap"] {
+            assert_eq!(shown[field], document[field], "{field}");
+        }
+        let without: RawHubResponse = serde_json::from_value(serde_json::json!({"providers": {}})).unwrap();
+        assert_eq!(serde_json::to_value(without.beside).unwrap(), serde_json::json!({}));
+    }
+
+    #[test]
     fn all_accounts_out_each_for_its_own_reason() {
         let claude = &recorded().1["anthropic"];
         let states: Vec<_> = claude.iter().map(|a| (a.flag, a.back_at)).collect();
@@ -825,11 +826,13 @@ mod account_tests {
             auth_source: "manual".into(),
             providers: HashMap::from([("xai".to_string(), vec![quota(serde_json::json!({})); accounts])]),
             out: HashMap::new(),
+            beside: Beside { model_map: Some(at.into()), ..Beside::default() },
             error: error.map(str::to_string),
         };
         let good = snap("12:00", None, 2);
         let failed = snap("12:01", Some("err:http:502"), 0).or_last(Some(&good));
         assert_eq!((failed.fetched_at.as_str(), failed.providers["xai"].len()), ("12:00", 2));
+        assert_eq!(serde_json::to_value(&failed).unwrap()["modelMap"], "12:00");
         assert_eq!(failed.error.as_deref(), Some("err:http:502"));
         assert_eq!(snap("12:02", None, 1).or_last(Some(&failed)).providers["xai"].len(), 1);
     }
@@ -870,5 +873,59 @@ mod url_tests {
             hub_accounts_url("https://hub.example", true),
             "https://hub.example/v1/hub-accounts?refresh=1"
         );
+    }
+}
+
+#[cfg(test)]
+mod model_map_tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    /// A Hub that takes one request, answers it with `status` and `body`, and hands back what it was sent.
+    fn fake_hub(status: &'static str, body: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let served = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut sent = Vec::new();
+            let mut part = [0; 4096];
+            while !String::from_utf8_lossy(&sent).ends_with('}') {
+                let read = stream.read(&mut part).unwrap();
+                sent.extend_from_slice(&part[..read]);
+            }
+            write!(stream, "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
+            String::from_utf8(sent).unwrap()
+        });
+        (base, served)
+    }
+
+    fn ask(status: &'static str, body: &'static str, wish: MapWish) -> (Result<(), String>, String) {
+        let (hub_base, served) = fake_hub(status, body);
+        let cfg = AppConfig { hub_base, ..AppConfig::default() };
+        let creds = ResolvedCreds { read_key: "fixture".into(), cf_id: String::new(), cf_secret: String::new(), source: "manual".into() };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        (rt.block_on(change_model_map(&cfg, &creds, &wish)), served.join().unwrap())
+    }
+
+    fn wish(to: Option<&str>, was: Option<&str>) -> MapWish {
+        MapWish { from: "*".into(), to: to.map(str::to_string), was: was.map(str::to_string) }
+    }
+
+    #[test]
+    fn a_change_says_what_stood_there_so_that_the_hub_can_compare() {
+        let (done, sent) = ask("200 OK", r#"{"ok":true}"#, wish(Some("model-b"), None));
+        assert_eq!(done, Ok(()));
+        assert!(sent.starts_with("POST /v1/hub-accounts/model-map HTTP/1.1\r\n"), "{sent}");
+        assert!(sent.to_ascii_lowercase().contains("x-opencodex-hub-accounts-key: fixture\r\n"), "{sent}");
+        assert!(sent.ends_with(r#"{"from":"*","to":"model-b","was":null}"#), "{sent}");
+        assert!(ask("200 OK", "{}", wish(None, Some("model-b"))).1.ends_with(r#"{"from":"*","to":null,"was":"model-b"}"#));
+    }
+
+    #[test]
+    fn a_refusal_keeps_the_hubs_word_for_it() {
+        let refused = ask("409 Conflict", r#"{"error":"changed_elsewhere"}"#, wish(Some("model-b"), None)).0;
+        assert_eq!(refused, Err("err:model_map:409:changed_elsewhere".into()));
+        // A Hub without the call.
+        assert_eq!(ask("404 Not Found", "no", wish(None, None)).0, Err("err:model_map:404:".into()));
     }
 }

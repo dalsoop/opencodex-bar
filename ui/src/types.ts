@@ -110,7 +110,73 @@ export interface HubSnapshot {
   error?: string | null;
   providers?: Partial<Record<ProviderId, HubAccount[]>> | null;
   out?: Partial<Record<ProviderId, ProviderOut>> | null;
+  /** The models each program can ask the Hub for. */
+  models?: Partial<Record<ClientId, HubModel[]>> | null;
+  answered?: Partial<Record<ClientId, Answered | null>> | null;
+  modelMap?: ModelMap | null;
 }
+
+/** The programs of this computer that ask the Hub. */
+export type ClientId = "claude" | "codex";
+
+export interface HubModel {
+  id: string;
+  name?: string | null;
+  provider: ProviderId;
+  /** The tokens it takes; absent when the Hub does not say. */
+  window?: number | null;
+}
+
+/** The last answer the Hub gave to a program, over all computers: they share one key. */
+export interface Answered {
+  asked?: string | null;
+  served?: string | null;
+  provider?: ProviderId | null;
+  idSuffix?: string | null;
+  at?: number | null;
+}
+
+/** Models that the Hub answers in place of others, for everybody who asks it. */
+export interface ModelMap {
+  entries?: Record<string, string>;
+  /** The one change made from this app; null while there is none, absent when the Hub does not offer changes. */
+  bar?: MapChange | null;
+}
+
+export interface MapChange {
+  /** A model, or "*" for every Claude model. */
+  from: string;
+  to: string;
+  at: number;
+  /** The models that somebody else had an entry for, which stays. */
+  kept?: string[];
+}
+
+export interface MapWish {
+  from: string;
+  to: string | null;
+  was: string | null;
+}
+
+export type Route = "opencodex" | "own" | "other";
+
+/** How one program of this computer is connected, by its own settings file. */
+export interface ClientState {
+  client: ClientId;
+  trouble: "absent" | "unreadable" | "own_key" | null;
+  route: Route;
+  other: string | null;
+  /** What a new session begins with; null leaves it to the program. */
+  model: string | null;
+  /** Whether the program has a sign-in of its own here; null when that cannot be told. */
+  signedIn: boolean | null;
+  canOpencodex: boolean;
+  /** The last change made here, while it is in force. */
+  last: { route: Route | null; model: string | null; at: number } | null;
+  changedElsewhere: boolean;
+}
+
+export type ClientWish = { route: Route } | { model: string } | "undo";
 
 export interface AppConfig {
   hubBase: string;

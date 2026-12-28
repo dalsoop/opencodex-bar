@@ -1,5 +1,6 @@
 import { getLocale, t } from "./i18n";
-import type { HubAccount, ProviderId, Ticket } from "./types";
+import { displayName, getProviderDef } from "./providers";
+import type { HubAccount, HubSnapshot, ProviderId, Ticket } from "./types";
 
 /** The providers whose accounts can hold reset tickets, with opencodex's words for how many and for not read. */
 const WORDS: Readonly<Record<ProviderId, readonly [count: string, unread: string]>> = {
@@ -20,7 +21,7 @@ export interface TicketLine {
   have: boolean;
 }
 
-function ticketText(ticket: Ticket): string {
+export function ticketText(ticket: Ticket): string {
   const { name, left, endsAt, clears, usableNow, useRequiresLimit } = ticket;
   const date = endsAt
     ? new Date(endsAt).toLocaleString(getLocale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
@@ -43,14 +44,42 @@ function plainTickets(account: HubAccount): Ticket[] | null {
   return Array.from({ length: count }, (_, i) => ({ left: 1, endsAt: ends[i] }));
 }
 
+/** The tickets of an account that have not expired; null when they could not be read. */
+function heldTickets(account: HubAccount): Ticket[] | null {
+  const read = account.tickets;
+  const items = read ? (read.state === "read" ? (read.items ?? []) : null) : plainTickets(account);
+  return items && items.filter((ticket) => !ticket.endsAt || ticket.endsAt > Date.now());
+}
+
+export interface HeldTicket {
+  provider: ProviderId;
+  account: HubAccount;
+  name: string;
+  ticket: Ticket;
+}
+
+/** Every ticket of every account, the one that expires first at the top, and the accounts whose tickets are not known. */
+export function allTickets(snapshot: HubSnapshot | null): { held: HeldTicket[]; unread: string[] } {
+  const held: HeldTicket[] = [];
+  const unread: string[] = [];
+  for (const provider of Object.keys(WORDS)) {
+    (snapshot?.providers?.[provider] ?? []).forEach((account, i) => {
+      const name = displayName(account, i);
+      const tickets = heldTickets(account);
+      if (tickets) held.push(...tickets.map((ticket) => ({ provider, account, name, ticket })));
+      else unread.push(`${getProviderDef(provider).name} ${name}`);
+    });
+  }
+  held.sort((a, b) => (a.ticket.endsAt ?? Infinity) - (b.ticket.endsAt ?? Infinity));
+  return { held, unread };
+}
+
 /** One line per reset ticket with its name, end and effect; else that there is none, or that it could not be read. */
 export function ticketLines(account: HubAccount, provider: ProviderId): TicketLine[] {
   const words = WORDS[provider];
   if (!words) return [];
-  const read = account.tickets;
-  const items = read ? (read.state === "read" ? (read.items ?? []) : null) : plainTickets(account);
-  if (!items) return [{ text: t(words[1]), have: false }];
-  const coming = items.filter((ticket) => !ticket.endsAt || ticket.endsAt > Date.now());
+  const coming = heldTickets(account);
+  if (!coming) return [{ text: t(words[1]), have: false }];
   const count = t(words[0], { count: coming.reduce((sum, ticket) => sum + ticket.left, 0) });
   if (!coming.length) return [{ text: count, have: false }];
   return coming.map((ticket, i) => ({ text: i ? ticketText(ticket) : `${count}: ${ticketText(ticket)}`, have: true }));

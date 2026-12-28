@@ -10,7 +10,7 @@ mod tray_icon;
 
 use hub::{
     fetch_hub_snapshot, load_config, resolve_creds, save_config, switch_hub_account, AppConfig,
-    HubSnapshot, ResolvedCreds,
+    HubSnapshot, MapWish, ResolvedCreds,
 };
 #[cfg(desktop)]
 use clients::{Client, ClientState, Clients, Wish};
@@ -353,6 +353,15 @@ async fn refresh_now(app: AppHandle, state: State<'_, AppState>) -> Result<HubSn
     Ok(refresh_inner(&app, &state, true).await)
 }
 
+async fn hub_access(state: &AppState) -> Result<(AppConfig, ResolvedCreds), String> {
+    let mut guard = state.lock().await;
+    if guard.creds.is_none() {
+        guard.creds = resolve_creds(&guard.config);
+    }
+    let creds = guard.creds.clone().ok_or_else(|| "err:no_auth_key".to_string())?;
+    Ok((guard.config.clone(), creds))
+}
+
 #[tauri::command]
 async fn switch_account(
     app: AppHandle,
@@ -360,14 +369,7 @@ async fn switch_account(
     provider: String,
     id_suffix: String,
 ) -> Result<HubSnapshot, String> {
-    let (cfg, creds) = {
-        let mut guard = state.lock().await;
-        if guard.creds.is_none() {
-            guard.creds = resolve_creds(&guard.config);
-        }
-        (guard.config.clone(), guard.creds.clone())
-    };
-    let creds = creds.ok_or_else(|| "err:no_auth_key".to_string())?;
+    let (cfg, creds) = hub_access(&state).await?;
     switch_hub_account(&cfg, &creds, &provider, &id_suffix).await?;
     state.lock().await.outdate_running();
     let snap = refresh_inner(&app, &state, false).await;
@@ -377,6 +379,17 @@ async fn switch_account(
         return Err("err:switch_failed:409:not_taken_over".to_string());
     }
     Ok(snap)
+}
+
+/// Lets another model answer in place of one, for everybody who asks the Hub, or ends that.
+#[tauri::command]
+async fn change_model_map(app: AppHandle, state: State<'_, AppState>, wish: MapWish) -> Result<HubSnapshot, String> {
+    let (cfg, creds) = hub_access(&state).await?;
+    let changed = hub::change_model_map(&cfg, &creds, &wish).await;
+    // Read again after a refusal too: it says that somebody else changed the map.
+    state.lock().await.outdate_running();
+    let snap = refresh_inner(&app, &state, false).await;
+    changed.map(|()| snap)
 }
 
 #[tauri::command]
@@ -713,6 +726,7 @@ pub fn run() {
             open_dashboard,
             client_states,
             change_client,
+            change_model_map,
         ]);
 
     #[cfg(desktop)]
@@ -877,6 +891,7 @@ mod reading_tests {
             auth_source: "manual".into(),
             providers: Default::default(),
             out: Default::default(),
+            beside: Default::default(),
             error: error.map(str::to_string),
         }
     }

@@ -66,7 +66,8 @@ export function t(key: string, vars?: Record<string, string | number>): string {
       msg = msg.replaceAll(`{${k}}`, String(v));
     }
   }
-  return msg;
+  // A name decides the Korean particle after it. Read aloud, only 0, 3 and 6 among the ends of model names take "으로".
+  return msg.replace(/(\S)\(으\)로/g, (_, last: string) => `${last}${/[036]/.test(last) ? "으로" : "로"}`);
 }
 
 export function translateBackendError(raw: unknown): string {
@@ -81,6 +82,16 @@ export function translateBackendError(raw: unknown): string {
   }
   if (s.startsWith("err:connect:")) {
     return t("error.connect", { detail: s.slice("err:connect:".length) });
+  }
+  if (s.startsWith("err:client:")) {
+    const [reason] = s.slice("err:client:".length).split(":");
+    const key = `error.client.${reason}`;
+    return t(key) === key ? t("error.client.not_written") : t(key);
+  }
+  if (s.startsWith("err:model_map:")) {
+    const [status, reason] = s.slice("err:model_map:".length).split(":");
+    const key = `error.map.${reason}`;
+    return reason && t(key) !== key ? t(key) : t("error.map", { status });
   }
   if (s.startsWith("err:switch_failed:")) {
     const [status, ...reason] = s.slice("err:switch_failed:".length).split(":");

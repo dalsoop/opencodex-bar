@@ -98,7 +98,7 @@ pub struct ClientState {
     pub can_opencodex: bool,
     /// The last change made here, while it is still what the file says.
     pub last: Option<Change>,
-    /// The file no longer says what was last set here.
+    /// The file no longer says the connection that was last set here.
     pub changed_elsewhere: bool,
 }
 
@@ -343,7 +343,7 @@ impl Clients {
             model: value(&values, MODEL).map(str::to_string),
             signed_in: self.signed_in(client),
             can_opencodex,
-            changed_elsewhere: last.is_some() && !still,
+            changed_elsewhere: !still && last.as_ref().is_some_and(|l| l.change.route.is_some()),
             last: last.filter(|_| still).map(|l| l.change),
             ..none
         }
