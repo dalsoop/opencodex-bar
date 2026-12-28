@@ -26,9 +26,13 @@ function detectSystemLocale(): LocaleCode {
 async function loadLocaleDict(loc: LocaleCode): Promise<LocaleDict> {
   const cached = LOCALE_CACHE[loc];
   if (cached) return cached;
-  const resp = await fetch(`locales/${loc}.json`);
-  if (!resp.ok) throw new Error(`Failed to load locale ${loc}`);
-  const data = (await resp.json()) as LocaleDict;
+  // The second file holds the words shared with opencodex, taken from its source by `bun run words`.
+  const files = [`locales/${loc}.json`, `locales/opencodex.${loc}.json`].map(async (path) => {
+    const resp = await fetch(path);
+    if (!resp.ok) throw new Error(`Failed to load ${path}`);
+    return (await resp.json()) as LocaleDict;
+  });
+  const data: LocaleDict = Object.assign({}, ...(await Promise.all(files)));
   LOCALE_CACHE[loc] = data;
   return data;
 }
@@ -79,7 +83,10 @@ export function translateBackendError(raw: unknown): string {
     return t("error.connect", { detail: s.slice("err:connect:".length) });
   }
   if (s.startsWith("err:switch_failed:")) {
-    return t("error.switchFailed", { status: s.slice("err:switch_failed:".length) });
+    const [status, ...reason] = s.slice("err:switch_failed:".length).split(":");
+    const known: Record<string, string> = { "account is paused": "error.switchPaused", not_taken_over: "error.switchNotTaken" };
+    const key = known[reason.join(":")];
+    return key ? t(key) : t("error.switchFailed", { status: [status, reason.join(":")].filter(Boolean).join(": ") });
   }
   return s;
 }

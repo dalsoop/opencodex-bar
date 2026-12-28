@@ -5,13 +5,17 @@ export type LanguagePref = "auto" | LocaleCode;
 
 export interface ProviderDef {
   readonly id: ProviderId;
+  /** Short, for the narrow list. */
   readonly name: string;
+  /** opencodex's name for it, where that is longer. */
+  readonly title?: string;
   readonly color: string;
-  readonly sample: readonly [usable: number, remainingPct: number];
+  readonly sample: readonly [usable: number, usedPercent: number];
 }
 
 export interface CustomWindow {
   label?: string | null;
+  displayLabel?: string | null;
   percent?: number | null;
   resetAt?: number | null;
 }
@@ -23,14 +27,54 @@ export interface AccountQuota {
   weeklyResetAt?: number | null;
   monthlyPercent?: number | null;
   monthlyResetAt?: number | null;
-  /** Manual rate-limit reset coupons left; only some providers report it. */
+  /** Reset tickets left; absent when the Hub does not know. */
   resetCredits?: number | null;
-  /** When those coupons expire (ms since epoch), as far as the Hub knows. */
+  /** When those tickets expire (ms since epoch), as far as the Hub knows. */
   resetCreditExpiries?: number[];
   /** When the Hub last observed this quota (ms since epoch). */
   updatedAt?: number | null;
   customWindows?: CustomWindow[] | null;
+  /** Windows that opencodex shows and does not choose an account by, such as the week of one model. */
+  displayWindows?: CustomWindow[] | null;
+  creditsUsd?: { percent?: number | null; expiresAt?: number | null } | null;
 }
+
+export interface Ticket {
+  name?: string | null;
+  /** Uses left; the reader sends none without. */
+  left: number;
+  endsAt?: number | null;
+  /** What a use resets: `five_hour`, `seven_day`, `seven_day_overage_included`. */
+  clears?: string[];
+  usableNow?: boolean;
+  useRequiresLimit?: boolean;
+}
+
+/** Reset tickets, as the provider answered or did not ("failed"). */
+export interface Tickets {
+  state: "read" | "failed";
+  items?: Ticket[];
+}
+
+/** What the window uses of opencodex's own row of an account. */
+export interface HubRow {
+  pauseDetails?: { reason?: string; pausedAt?: number };
+  pauseEvidence?: { message?: string };
+}
+
+/** The account's state, under opencodex's names (`acctTable.flag.*`). */
+export type AccountFlag =
+  | "ok"
+  | "paused"
+  | "verify"
+  | "refused"
+  | "reauth"
+  | "rateLimited"
+  | "quotaLimited"
+  | "quotaExhausted"
+  | "quotaFull"
+  | "warning"
+  | "stale";
 
 export interface HubAccount {
   idSuffix?: string | null;
@@ -39,9 +83,25 @@ export interface HubAccount {
   plan?: string | null;
   active?: boolean;
   paused?: boolean;
-  needsReauth?: boolean;
-  health?: string | null;
+  /** Why the Hub could not read the quota the last time. */
+  quotaFailure?: string | null;
   quota?: AccountQuota | null;
+  flag: AccountFlag;
+  usable: boolean;
+  /** The one share that stands for the account; null when no quota is known. */
+  usedPercent?: number | null;
+  /** When a used-up account may go on (ms since epoch), as far as that is known. */
+  backAt?: number | null;
+  /** The provider refuses this account's requests for a model family since then; `passes` went through later. */
+  refused?: { model: string; since: number; passes?: string | null } | null;
+  tickets?: Tickets | null;
+  hub?: HubRow | null;
+}
+
+/** A provider of which no account can go on. */
+export interface ProviderOut {
+  usedUp: boolean;
+  backAt?: number | null;
 }
 
 export interface HubSnapshot {
@@ -49,6 +109,7 @@ export interface HubSnapshot {
   authSource?: string | null;
   error?: string | null;
   providers?: Partial<Record<ProviderId, HubAccount[]>> | null;
+  out?: Partial<Record<ProviderId, ProviderOut>> | null;
 }
 
 export interface AppConfig {

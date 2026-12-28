@@ -1,8 +1,19 @@
+use crate::hub::WARN_PERCENT;
 use tauri::image::Image;
 
+/// Green, and amber near the limit: opencodex's colours for a used share. The digit keeps the
+/// provider's colour, which tells the slots apart; without digits the meter keeps it until amber.
+const METER_OK: (u8, u8, u8) = (52, 211, 153);
+const METER_WARN: (u8, u8, u8) = (251, 191, 36);
+const MUTED: (u8, u8, u8) = (142, 142, 147);
+const BAD: (u8, u8, u8) = (248, 113, 113);
+
 pub struct BarSlot {
-    pub remaining_pct: Option<i32>,
-    pub needs_reauth: bool,
+    pub used_percent: Option<f64>,
+    /// The active account must sign in again, or its requests are refused.
+    pub blocked: bool,
+    /// No account of the provider can go on.
+    pub all_out: bool,
     pub usable_count: usize,
     pub brand_rgb: (u8, u8, u8),
 }
@@ -40,14 +51,16 @@ fn blend(buf: &mut [u8], w: usize, h: usize, x: i32, y: i32, r: u8, g: u8, b: u8
     buf[idx + 3] = (oa * 255.0) as u8;
 }
 
-fn fill_pill(buf: &mut [u8], w: usize, h: usize, x0: i32, y0: i32, pw: i32, ph: i32, col: (u8, u8, u8, u8)) {
+/// A pill of width `pw`, of which only the first `shown` pixels are drawn.
+#[allow(clippy::too_many_arguments)]
+fn fill_pill(buf: &mut [u8], w: usize, h: usize, x0: i32, y0: i32, pw: i32, ph: i32, shown: i32, col: (u8, u8, u8, u8)) {
     if pw <= 0 || ph <= 0 {
         return;
     }
     let rad = ph as f32 / 2.0;
     for y in y0..(y0 + ph) {
         let cy = (y as f32 + 0.5) - (y0 as f32 + rad);
-        for x in x0..(x0 + pw) {
+        for x in x0..(x0 + shown.min(pw)) {
             let fx = x as f32 + 0.5;
             let cx = if fx < x0 as f32 + rad {
                 (x0 as f32 + rad) - fx
@@ -64,6 +77,28 @@ fn fill_pill(buf: &mut [u8], w: usize, h: usize, x0: i32, y0: i32, pw: i32, ph: 
                 blend(buf, w, h, x, y, col.0, col.1, col.2, (col.3 as f32 * cov) as u8);
             }
         }
+    }
+}
+
+/// One slot's meter: how much of the active account's quota is used, or all of it when that account cannot go on.
+#[allow(clippy::too_many_arguments)]
+fn draw_meter(buf: &mut [u8], w: usize, h: usize, x: i32, y: i32, mw: i32, mh: i32, slot: &BarSlot, ok: (u8, u8, u8), alpha: f32) {
+    fill_pill(buf, w, h, x, y, mw, mh, mw, (MUTED.0, MUTED.1, MUTED.2, 105));
+    let Some(used) = (if slot.blocked { Some(100.0) } else { slot.used_percent }) else {
+        return;
+    };
+    let (r, g, b) = if used.round() >= WARN_PERCENT { METER_WARN } else { ok };
+    // A little use still shows; none stays empty.
+    let shown = if used <= 0.0 { 0 } else { ((mw as f64 * used / 100.0).round() as i32).max(2) };
+    fill_pill(buf, w, h, x, y, mw, mh, shown, (r, g, b, (255.0 * alpha) as u8));
+}
+
+/// The digit counts the usable accounts.
+fn digit_rgb(slot: &BarSlot) -> (u8, u8, u8) {
+    match slot.usable_count {
+        0 if slot.all_out => BAD,
+        0 => MUTED,
+        _ => slot.brand_rgb,
     }
 }
 
@@ -102,22 +137,9 @@ fn render_wide_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
         let bx = cx + (col_w - bar_w) / 2;
         let dx = cx + (col_w - 5 * sx) / 2;
 
-        fill_pill(&mut buf, w, h, bx, bar_y, bar_w, bar_h, (142, 142, 147, 105));
-
-        let (br, bg, bb) = slot.brand_rgb;
-        let dcol = if slot.needs_reauth && slot.usable_count == 0 {
-            fill_pill(&mut buf, w, h, bx, bar_y, bar_w, bar_h, (255, 59, 48, (235.0 * alpha_scale) as u8));
-            (255, 59, 48, (245.0 * alpha_scale) as u8)
-        } else if slot.usable_count == 0 || matches!(slot.remaining_pct, Some(p) if p <= 0) {
-            (142, 142, 147, (200.0 * alpha_scale) as u8)
-        } else {
-            let pct = slot.remaining_pct.unwrap_or(100);
-            if pct > 0 {
-                let fw = ((bar_w as f32 * (pct as f32 / 100.0)).round() as i32).max(bar_h);
-                fill_pill(&mut buf, w, h, bx, bar_y, fw, bar_h, (br, bg, bb, (255.0 * alpha_scale) as u8));
-            }
-            (br, bg, bb, (255.0 * alpha_scale) as u8)
-        };
+        draw_meter(&mut buf, w, h, bx, bar_y, bar_w, bar_h, slot, METER_OK, alpha_scale);
+        let (r, g, b) = digit_rgb(slot);
+        let dcol = (r, g, b, (255.0 * alpha_scale) as u8);
 
         let ch = if slot.usable_count <= 9 {
             char::from_digit(slot.usable_count as u32, 10).unwrap_or('0')
@@ -195,14 +217,8 @@ fn render_square_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
     let visible: Vec<&BarSlot> = slots.iter().take(3).collect();
     if visible.len() == 1 {
         let slot = visible[0];
-        let (br, bg, bb) = slot.brand_rgb;
-        let col = if slot.needs_reauth && slot.usable_count == 0 {
-            (255, 59, 48, (245.0 * alpha_scale) as u8)
-        } else if slot.usable_count == 0 || matches!(slot.remaining_pct, Some(p) if p <= 0) {
-            (142, 142, 147, (210.0 * alpha_scale) as u8)
-        } else {
-            (br, bg, bb, (255.0 * alpha_scale) as u8)
-        };
+        let (r, g, b) = digit_rgb(slot);
+        let col = (r, g, b, (255.0 * alpha_scale) as u8);
         let ch = if slot.usable_count <= 9 {
             char::from_digit(slot.usable_count as u32, 10).unwrap_or('0')
         } else {
@@ -228,16 +244,7 @@ fn render_square_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
         let bw = 24;
         let bh = 6;
         let by = 22;
-        fill_pill(&mut buf, w, h, bx, by, bw, bh, (142, 142, 147, 95));
-        if slot.needs_reauth && slot.usable_count == 0 {
-            fill_pill(&mut buf, w, h, bx, by, bw, bh, col);
-        } else if slot.usable_count > 0 {
-            let pct = slot.remaining_pct.unwrap_or(100);
-            if pct > 0 {
-                let fw = ((bw as f32 * (pct as f32 / 100.0)).round() as i32).max(bh);
-                fill_pill(&mut buf, w, h, bx, by, fw, bh, col);
-            }
-        }
+        draw_meter(&mut buf, w, h, bx, by, bw, bh, slot, METER_OK, alpha_scale);
     } else {
         let count = visible.len().max(1);
         let (bh, gap, start_y) = if count == 2 { (8, 5, 6) } else { (6, 3, 4) };
@@ -245,19 +252,40 @@ fn render_square_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
         let bw = 24;
         for (idx, slot) in visible.iter().enumerate() {
             let by = start_y + idx as i32 * (bh + gap);
-            fill_pill(&mut buf, w, h, bx, by, bw, bh, (142, 142, 147, 95));
-            let (br, bg, bb) = slot.brand_rgb;
-            if slot.needs_reauth && slot.usable_count == 0 {
-                fill_pill(&mut buf, w, h, bx, by, bw, bh, (255, 59, 48, (240.0 * alpha_scale) as u8));
-            } else if slot.usable_count > 0 {
-                let pct = slot.remaining_pct.unwrap_or(100);
-                if pct > 0 {
-                    let fw = ((bw as f32 * (pct as f32 / 100.0)).round() as i32).max(bh);
-                    fill_pill(&mut buf, w, h, bx, by, fw, bh, (br, bg, bb, (255.0 * alpha_scale) as u8));
-                }
-            }
+            draw_meter(&mut buf, w, h, bx, by, bw, bh, slot, slot.brand_rgb, alpha_scale);
         }
     }
 
     Image::new_owned(buf, w as u32, h as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The middle row of one slot's meter, 24 columns wide.
+    fn row(used_percent: Option<f64>, blocked: bool) -> Vec<(u8, u8, u8)> {
+        let slot = BarSlot { used_percent, blocked, all_out: false, usable_count: 1, brand_rgb: (217, 119, 87) };
+        let mut buf = vec![0u8; 24 * 8 * 4];
+        draw_meter(&mut buf, 24, 8, 0, 0, 24, 8, &slot, METER_OK, 1.0);
+        buf[4 * 24 * 4..5 * 24 * 4].chunks(4).map(|p| (p[0], p[1], p[2])).collect()
+    }
+
+    /// Columns that differ from an empty meter.
+    fn filled(used: f64) -> usize {
+        row(Some(used), false).iter().zip(row(None, false)).filter(|(a, b)| *a != b).count()
+    }
+
+    #[test]
+    fn meter_grows_with_use_and_turns_amber_where_opencodex_does() {
+        assert_eq!([0.0, 1.0, 50.0, 80.0, 100.0].map(filled), [0, 2, 12, 19, 24]);
+        assert_eq!(row(Some(79.4), false)[4], METER_OK);
+        assert_eq!(row(Some(79.5), false)[4], METER_WARN);
+    }
+
+    #[test]
+    fn unknown_use_is_an_empty_meter_and_a_lost_sign_in_a_full_one() {
+        assert_eq!(row(None, false), row(Some(0.0), false));
+        assert_eq!(row(Some(5.0), true), row(Some(100.0), false));
+    }
 }

@@ -22,6 +22,7 @@
   --bar: rgba(16, 28, 48, 0.045);
   --track: rgba(16, 28, 48, 0.12);
   --ok: #2b7a58;
+  --warn: #c2410c;
   --err: #b8433c;
   --busy: #4f7fbf;
 
@@ -47,6 +48,7 @@
     --bar: rgba(195, 206, 227, 0.06);
     --track: rgba(195, 206, 227, 0.18);
     --ok: #7fcba6;
+    --warn: #fbbf24;
     --err: #f0958e;
     --busy: #7ea6da;
   }
@@ -435,7 +437,8 @@ body[data-step="3"] .ob-progress li:nth-child(-n + 3) { background: var(--ink); 
   background: var(--track);
   overflow: hidden;
 }
-.ob-hud-fill { display: block; height: 100%; border-radius: 2px; }
+.ob-hud-fill { display: block; height: 100%; border-radius: 2px; background: var(--ok); }
+.ob-hud-fill.warn { background: var(--warn); }
 .ob-clock {
   font-size: 12px;
   font-weight: 500;

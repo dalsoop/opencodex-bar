@@ -11,7 +11,7 @@ use hub::{
     HubSnapshot, ResolvedCreds,
 };
 #[cfg(desktop)]
-use hub::{is_usable, primary_remaining};
+use hub::{Flag, Out};
 #[cfg(desktop)]
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -52,6 +52,29 @@ struct SharedState {
     config: AppConfig,
     creds: Option<ResolvedCreds>,
     snapshot: Option<HubSnapshot>,
+    /// Readings are numbered as they start; one up to `outdated` was overtaken while it ran and is not shown.
+    started: u64,
+    outdated: u64,
+}
+
+impl SharedState {
+    /// The readings that run now tell the state before a refresh or a switch, or that of another Hub.
+    fn outdate_running(&mut self) {
+        self.outdated = self.started;
+    }
+
+    /// What to show once reading `seq` has ended, and whether that is this reading.
+    fn settle(&mut self, seq: u64, force: bool, read: HubSnapshot) -> (HubSnapshot, bool) {
+        if seq <= self.outdated {
+            return (self.snapshot.clone().unwrap_or(read), false);
+        }
+        if force && read.error.is_none() {
+            self.outdate_running();
+        }
+        let snap = read.or_last(self.snapshot.as_ref());
+        self.snapshot = Some(snap.clone());
+        (snap, true)
+    }
 }
 
 type AppState = Arc<Mutex<SharedState>>;
@@ -61,27 +84,19 @@ fn resolve_lang(pref: &str) -> &'static str {
     match pref.trim().to_ascii_lowercase().as_str() {
         "ko" => "ko",
         "en" => "en",
-        _ => {
-            for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-                if let Ok(val) = std::env::var(key) {
-                    if val.to_ascii_lowercase().starts_with("ko") {
-                        return "ko";
-                    }
-                    if !val.trim().is_empty() && val != "C" && val != "POSIX" {
-                        return "en";
-                    }
-                }
-            }
-            "en"
-        }
+        // The system's own setting: an app started at login has no LANG.
+        _ => match sys_locale::get_locale() {
+            Some(locale) if locale.to_ascii_lowercase().starts_with("ko") => "ko",
+            _ => "en",
+        },
     }
 }
 
 #[cfg(desktop)]
 fn build_tray_menu(app: &AppHandle, lang: &str) -> tauri::Result<Menu<tauri::Wry>> {
     let (open_lbl, refresh_lbl, quit_lbl) = match lang {
-        "ko" => ("GUJO OpenCodex Bar 열기", "지금 새로고침", "종료"),
-        _ => ("Open GUJO OpenCodex Bar", "Refresh now", "Quit"),
+        "ko" => ("GUJO OpenCodex Bar 열기", "할당량 새로고침", "종료"),
+        _ => ("Open GUJO OpenCodex Bar", "Refresh quotas", "Quit"),
     };
     let open_item = MenuItem::with_id(app, "open", open_lbl, true, None::<&str>)?;
     let refresh_item = MenuItem::with_id(app, "refresh", refresh_lbl, true, None::<&str>)?;
@@ -173,41 +188,75 @@ fn provider_display_name(pid: &str) -> String {
 fn update_tray(_app: &AppHandle, _cfg: &AppConfig, _snap: Option<&HubSnapshot>) {}
 
 #[cfg(desktop)]
+struct TrayWords {
+    used: &'static str,
+    reauth: &'static str,
+    refused: &'static str,
+    used_up: &'static str,
+    none: &'static str,
+    first: &'static str,
+    out: &'static str,
+}
+
+/// The clock time, with the day when that is not today.
+#[cfg(desktop)]
+fn local_time(ms: i64) -> String {
+    let Some(at) = chrono::DateTime::from_timestamp_millis(ms) else {
+        return String::new();
+    };
+    let at = at.with_timezone(&chrono::Local);
+    let today = at.date_naive() == chrono::Local::now().date_naive();
+    at.format(if today { "%H:%M" } else { "%-m/%-d %H:%M" }).to_string()
+}
+
+#[cfg(desktop)]
+fn out_sentence(name: &str, out: &Out, words: &TrayWords) -> String {
+    let what = if out.used_up { words.used_up } else { words.none };
+    match out.back_at {
+        Some(at) => format!("{} {}, {}", name, what, words.first.replace("{}", &local_time(at))),
+        None => format!("{} {}", name, what),
+    }
+}
+
+#[cfg(desktop)]
 fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
     let mut slots = Vec::new();
     let mut tip_parts = Vec::new();
+    let mut out_parts = Vec::new();
+    let words = match resolve_lang(&cfg.language) {
+        "ko" => TrayWords {
+            used: "{}% 사용", reauth: "재로그인 필요", refused: "요청 거부됨", used_up: "모두 사용함",
+            none: "사용 가능한 계정 없음", first: "가장 빠른 초기화 {}", out: "사용 불가",
+        },
+        _ => TrayWords {
+            used: "{}% used", reauth: "Sign-in needed", refused: "Requests refused", used_up: "all used up",
+            none: "no usable account", first: "first reset {}", out: "out",
+        },
+    };
     for pid in &cfg.pinned {
-        let rgb = brand_rgb(pid);
-        if let Some(s) = snap {
-            let accs = s.providers.get(pid).map(|v| v.as_slice()).unwrap_or(&[]);
-            let usable = accs.iter().filter(|a| is_usable(a)).count();
-            let active = accs.iter().find(|a| a.active).or_else(|| accs.first());
-            let (rem, reauth) = match active {
-                Some(a) => (primary_remaining(&a.quota), a.needs_reauth),
-                None => (None, false),
+        let accs = snap.and_then(|s| s.providers.get(pid)).map(|v| v.as_slice()).unwrap_or(&[]);
+        let usable = accs.iter().filter(|a| a.usable).count();
+        let active = accs.iter().find(|a| a.active).or_else(|| accs.first());
+        let used = active.and_then(|a| a.used_percent);
+        let blocked = active.map(|a| a.flag).filter(|f| matches!(f, Flag::Reauth | Flag::Refused));
+        let out = snap.and_then(|s| s.out.get(pid));
+        if snap.is_some() {
+            let share = match used {
+                _ if blocked == Some(Flag::Reauth) => words.reauth.to_string(),
+                _ if blocked.is_some() => words.refused.to_string(),
+                Some(p) => words.used.replace("{}", &p.round().to_string()),
+                None => "–".to_string(),
             };
-            let pct_txt = if reauth {
-                "re-auth".to_string()
-            } else if let Some(p) = rem {
-                format!("{}%", p)
-            } else {
-                "N/A".to_string()
-            };
-            tip_parts.push(format!("{} {} ({}/{})", provider_display_name(pid), pct_txt, usable, accs.len()));
-            slots.push(BarSlot {
-                remaining_pct: rem,
-                needs_reauth: reauth,
-                usable_count: usable,
-                brand_rgb: rgb,
+            let name = provider_display_name(pid);
+            tip_parts.push(match out {
+                Some(out) => out_sentence(&name, out, &words),
+                None => format!("{} {} ({}/{})", name, share, usable, accs.len()),
             });
-        } else {
-            slots.push(BarSlot {
-                remaining_pct: Some(0),
-                needs_reauth: false,
-                usable_count: 0,
-                brand_rgb: rgb,
-            });
+            if let Some(out) = out {
+                out_parts.push(format!("{} {}", name, out.back_at.map_or(words.out.to_string(), local_time)));
+            }
         }
+        slots.push(BarSlot { used_percent: used, blocked: blocked.is_some(), all_out: out.is_some(), usable_count: usable, brand_rgb: brand_rgb(pid) });
     }
     let stale = snap.map(|s| s.error.is_some()).unwrap_or(true);
     let img = render_tray_image(&slots, stale);
@@ -219,25 +268,27 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
             format!("GUJO OpenCodex Bar — {}", tip_parts.join(" · "))
         };
         let _ = tray.set_tooltip(Some(tooltip));
+        // Beside the icon only while a pinned provider has no account left: which one, and from when it goes on.
+        let _ = tray.set_title(Some(out_parts.join(" · ")).filter(|title| !title.is_empty()));
     }
 }
 
 /// `force` is a person's refresh (button or tray menu): the Hub reads the providers again first.
 async fn refresh_inner(app: &AppHandle, state: &AppState, force: bool) -> HubSnapshot {
-    let (cfg, creds) = {
+    let (cfg, creds, seq) = {
         let mut guard = state.lock().await;
         if guard.creds.is_none() {
             guard.creds = resolve_creds(&guard.config);
         }
-        (guard.config.clone(), guard.creds.clone())
+        guard.started += 1;
+        (guard.config.clone(), guard.creds.clone(), guard.started)
     };
-    let snap = fetch_hub_snapshot(&cfg, creds.as_ref(), force).await;
-    {
-        let mut guard = state.lock().await;
-        guard.snapshot = Some(snap.clone());
+    let read = fetch_hub_snapshot(&cfg, creds.as_ref(), force).await;
+    let (snap, shown) = state.lock().await.settle(seq, force, read);
+    if shown {
+        update_tray(app, &cfg, Some(&snap));
+        let _ = app.emit("snapshot-updated", &snap);
     }
-    update_tray(app, &cfg, Some(&snap));
-    let _ = app.emit("snapshot-updated", &snap);
     snap
 }
 
@@ -250,6 +301,10 @@ async fn reload_config_and_refresh(
     let creds = resolve_creds(&cfg);
     {
         let mut guard = state.lock().await;
+        if guard.config.hub_base != cfg.hub_base {
+            guard.snapshot = None;
+        }
+        guard.outdate_running();
         guard.config = cfg.clone();
         guard.creds = creds.clone();
     }
@@ -310,7 +365,14 @@ async fn switch_account(
     };
     let creds = creds.ok_or_else(|| "err:no_auth_key".to_string())?;
     switch_hub_account(&cfg, &creds, &provider, &id_suffix).await?;
-    Ok(refresh_inner(&app, &state, false).await)
+    state.lock().await.outdate_running();
+    let snap = refresh_inner(&app, &state, false).await;
+    // Read back: only what the Hub now names as active counts as switched.
+    let active = snap.providers.get(&provider).is_some_and(|accs| accs.iter().any(|a| a.active && a.id_suffix == id_suffix));
+    if snap.error.is_none() && !active {
+        return Err("err:switch_failed:409:not_taken_over".to_string());
+    }
+    Ok(snap)
 }
 
 #[tauri::command]
@@ -322,6 +384,11 @@ async fn update_config(
     save_config(&config)?;
     {
         let mut guard = state.lock().await;
+        if guard.config.hub_base != config.hub_base {
+            // The accounts of another Hub are no earlier reading of this one's.
+            guard.snapshot = None;
+        }
+        guard.outdate_running();
         guard.config = config.clone();
         guard.creds = resolve_creds(&config);
     }
@@ -592,6 +659,8 @@ pub fn run() {
         config: cfg.clone(),
         creds: None,
         snapshot: None,
+        started: 0,
+        outdated: 0,
     }));
 
     let shared_setup = shared.clone();
@@ -672,8 +741,9 @@ pub fn run() {
                     .pinned
                     .iter()
                     .map(|p| BarSlot {
-                        remaining_pct: Some(0),
-                        needs_reauth: false,
+                        used_percent: None,
+                        blocked: false,
+                        all_out: false,
                         usable_count: 0,
                         brand_rgb: brand_rgb(p),
                     })
@@ -761,4 +831,49 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running GUJO OpenCodex Bar");
+}
+
+#[cfg(test)]
+mod reading_tests {
+    use super::*;
+
+    fn read(at: &str, error: Option<&str>) -> HubSnapshot {
+        HubSnapshot {
+            fetched_at: at.into(),
+            auth_source: "manual".into(),
+            providers: Default::default(),
+            out: Default::default(),
+            error: error.map(str::to_string),
+        }
+    }
+
+    /// Lets the readings end in the given order; each is (number, forced, time, error). Says what is shown after each.
+    fn shown(state: &mut SharedState, ends: &[(u64, bool, &str, Option<&str>)]) -> Vec<String> {
+        let settle = |&(seq, force, at, error): &(u64, bool, &str, Option<&str>)| state.settle(seq, force, read(at, error)).0.fetched_at;
+        ends.iter().map(settle).collect()
+    }
+
+    fn state(started: u64) -> SharedState {
+        SharedState { config: AppConfig::default(), creds: None, snapshot: None, started, outdated: 0 }
+    }
+
+    #[test]
+    fn a_poll_that_ran_during_a_refresh_never_replaces_it() {
+        // Poll 1 started before refresh 2, poll 3 after it; poll 3 ends first and shows the values of before.
+        let ends = [(3, false, "poll 3", None), (2, true, "refresh", None), (1, false, "poll 1", None)];
+        assert_eq!(shown(&mut state(3), &ends), ["poll 3", "refresh", "refresh"]);
+        // A refresh that failed leaves the way free for the poll that did not.
+        let ends = [(1, true, "refresh", Some("err:http:502")), (2, false, "poll", None)];
+        assert_eq!(shown(&mut state(2), &ends), ["refresh", "poll"]);
+    }
+
+    #[test]
+    fn a_reading_from_before_a_switch_or_of_another_hub_is_not_kept() {
+        let mut state = state(2);
+        state.outdate_running();
+        let (_, kept) = state.settle(2, true, read("before", None));
+        assert!(!kept && state.snapshot.is_none());
+        state.started += 1;
+        assert!(state.settle(3, false, read("after", None)).1);
+    }
 }

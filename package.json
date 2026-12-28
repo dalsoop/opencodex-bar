@@ -1,11 +1,12 @@
 {
   "name": "opencodex-bar",
-  "version": "0.2.13",
+  "version": "0.2.14",
   "private": true,
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "bun test ui",
+    "words": "bun scripts/opencodex-words.ts",
     "dev:ui": "vite",
     "build:ui": "tsc --noEmit && vite build",
     "tauri": "tauri",

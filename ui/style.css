@@ -1,6 +1,6 @@
 /* Popover — master-detail split: provider rail (164px) + detail pane (396px).
-   Everything is monochrome except progress-bar fills: the provider's brand color when
-   usable, red for re-auth, gray for paused / exhausted / unknown. The pinned star is the one warm accent. */
+   Colour states what opencodex's account list states with it: green for normal, amber from 80 % used
+   or for an account to look at, red for one that is used up. The pinned star is the one accent beside them. */
 :root {
   color-scheme: light dark;
   --shell: rgba(246, 246, 248, 0.97);
@@ -18,10 +18,12 @@
   --track: rgba(120, 120, 128, 0.2);
   --inv: #fff;
   --accent: #007aff;
-  --red: #ff3b30;
+  --ok: #0e9f6e;
+  --warn: #c2410c;
+  --warn-bg: rgba(194, 65, 12, 0.1);
   --off: rgba(60, 60, 67, 0.36);
-  --bad: #d70015;
-  --bad-bg: rgba(255, 59, 48, 0.12);
+  --bad: #dc2626;
+  --bad-bg: rgba(220, 38, 38, 0.1);
   --star: #f5a300;
   --bg: #f6f6f8;
 }
@@ -43,10 +45,12 @@
     --track: rgba(255, 255, 255, 0.09);
     --inv: #1c1c1e;
     --accent: #0a84ff;
-    --red: #ff453a;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --warn-bg: rgba(251, 191, 36, 0.13);
     --off: rgba(255, 255, 255, 0.3);
-    --bad: #ff7b72;
-    --bad-bg: rgba(255, 69, 58, 0.16);
+    --bad: #f87171;
+    --bad-bg: rgba(248, 113, 113, 0.14);
     --star: #e8b339;
     --bg: #1e1f26;
   }
@@ -71,6 +75,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   outline-offset: 1px;
 }
 .hidden { display: none !important; }
+.whole { white-space: nowrap; }
 .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 /* The native window is resized to the shell's height and clamped at 820px,
@@ -81,6 +86,8 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   max-height: 818px;
   display: grid;
   grid-template-columns: 164px minmax(0, 1fr);
+  /* Without it the row grows with its content past the shell, which cuts off the footer. */
+  grid-template-rows: minmax(0, 1fr);
   background: var(--shell);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -96,8 +103,9 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   background: var(--off);
   transition: width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.bar.brand > i { background: var(--brand, var(--off)); }
-.bar.bad > i { background: var(--red); }
+.bar.ok > i { background: var(--ok); }
+.bar.warn > i { background: var(--warn); }
+.bar.bad > i { background: var(--bad); }
 .badge {
   flex: none;
   font-size: 10px;
@@ -109,6 +117,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   color: var(--t2);
   white-space: nowrap;
 }
+.badge.ell { max-width: 40%; }
 .prov-ico.off { color: var(--t3); }
 .prov-ico { display: grid; place-items: center; flex: none; width: 14px; height: 14px; }
 .prov-ico svg { display: block; width: 14px; height: 14px; }
@@ -167,8 +176,10 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.rail-btn.busy svg { animation: spin 0.8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
+.rail-btn.refresh { display: flex; align-items: center; gap: 5px; flex: 1 1 auto; min-width: 0; width: auto; padding: 0 0 0 6px; font-size: 11px; white-space: nowrap; font-weight: 500; color: var(--t2); }
+.rail-btn.refresh svg { stroke-width: 2; }
+.rail-btn.refresh:hover { color: var(--t1); }
+.rail-btn.refresh:disabled { opacity: 0.55; cursor: default; }
 
 /* ── pane ─────────────────────────────────────────────────── */
 .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -208,7 +219,8 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .card.cur { background: var(--on); box-shadow: var(--on-shadow); border-color: transparent; }
 .card.can { cursor: pointer; }
 .card.can:hover { background: var(--fill); }
-.card.dis > .bar, .card.dis > .wins, .card.dis .card-name, .card.dis .badge, .card.dis .dot { opacity: 0.55; }
+/* Numbers of an earlier time must not look like those of now. */
+.card.old > .wins, .card.old .card-pct.num, .card.old:not(.out) > .bar.main { opacity: 0.5; }
 .card-top { display: flex; align-items: center; gap: 8px; min-height: 22px; }
 .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--t3); }
 .dot.on { background: var(--t1); border-color: var(--t1); }
@@ -216,8 +228,9 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .card.cur .card-name { color: var(--t1); font-weight: 600; }
 .card-top .card-sp { min-width: 2px; }
 .card-pct { flex: none; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.card-pct.muted { font-size: 11px; font-weight: 500; color: var(--t3); }
-.card-pct.bad { font-size: 11px; color: var(--bad); }
+.card-pct.warn { color: var(--warn); }
+.card-pct.bad { color: var(--bad); }
+.card-pct.off { color: var(--t3); }
 .card-reset { flex: none; font-size: 10.5px; color: var(--t3); white-space: nowrap; }
 .go {
   flex: none;
@@ -234,11 +247,15 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .check { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--t2); }
 .check svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .bar.main { height: 4px; margin-top: 10px; }
-.coupons { display: flex; align-items: center; gap: 5px; margin-top: 10px; font-size: 11px; color: var(--t3); word-break: keep-all; }
+.coupons { display: flex; align-items: flex-start; gap: 5px; margin-top: 10px; font-size: 11px; color: var(--t3); word-break: keep-all; }
 .coupons.have { color: var(--t1); font-weight: 600; }
-.coupons:hover { color: var(--t1); }
-.coupons svg { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
-.card-age { margin-top: 8px; font-size: 10px; color: var(--t3); text-align: right; }
+.coupons > span { flex: 1; min-width: 0; }
+.coupons svg { flex: none; width: 12px; height: 12px; margin-top: 1.5px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
+.card-why { margin-top: 9px; font-size: 11px; color: var(--t2); word-break: keep-all; }
+.card-why.bad { color: var(--bad); }
+.card-note { margin-top: 8px; font-size: 10.5px; color: var(--t3); word-break: keep-all; }
+.way { flex: none; font-size: inherit; font-weight: 600; color: var(--accent); white-space: nowrap; border-radius: 3px; }
+.way:hover { text-decoration: underline; }
 
 /* Sub-windows: one grid per card so labels, bars and numbers share columns. */
 .wins {
@@ -251,19 +268,26 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 }
 .wins .bar { height: 3px; }
 .win-label { color: var(--t2); }
-.win-pct { font-weight: 600; text-align: right; min-width: 30px; }
+.win-pct { font-weight: 600; text-align: right; white-space: nowrap; }
 .win-reset { font-style: normal; font-size: 10.5px; color: var(--t3); text-align: right; white-space: nowrap; }
-.wins .dim { opacity: 0.5; }
 
-.error-banner {
-  background: var(--bad-bg);
-  color: var(--bad);
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  margin-top: 10px;
+  padding: 7px 10px;
   border-radius: 8px;
-  padding: 7px 9px;
-  font-size: 11px;
-  margin-bottom: 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  word-break: keep-all;
   user-select: text;
 }
+.notice.warn { background: var(--warn-bg); color: var(--warn); }
+.notice.bad { background: var(--bad-bg); color: var(--bad); }
+.notice:first-child { margin: 0 0 12px; }
 .hint { font-size: 11px; color: var(--t3); }
 
 /* ── settings ─────────────────────────────────────────────── */
@@ -353,6 +377,8 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   color: var(--t3);
 }
 #footer-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#footer-status.ok { color: var(--ok); }
+#footer-status.warn { color: var(--warn); }
 .footer-links { flex: none; display: flex; gap: 10px; }
 .footer-link { color: var(--t2); font-size: 10.5px; white-space: nowrap; border-radius: 3px; }
 .footer-link:hover { color: var(--t1); }
@@ -401,6 +427,8 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   .rail-actions { gap: 4px; margin-left: auto; }
   .rail-btn { width: 36px; height: 36px; }
   .rail-btn svg { width: 16px; height: 16px; }
+  .rail-btn.refresh { width: 36px; justify-content: center; padding: 0; }
+  .rail-btn.refresh span { display: none; }
 
   .pane { flex: 1; width: 100%; }
   .pane > main { overflow-y: visible; }
