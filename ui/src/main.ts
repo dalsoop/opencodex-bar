@@ -1,6 +1,6 @@
 import { renderCoupons, ticketCount } from "./couponPane";
 import { ticketLines } from "./coupons";
-import { TICKET_SVG, bar, byId, el, providerIcon, redraw } from "./dom";
+import { TICKET_SVG, bar, byId, el, providerIcon, redraw, tabStop } from "./dom";
 import { getLocale, setLocale, t, translateBackendError } from "./i18n";
 import {
   DEFAULT_HUB,
@@ -556,6 +556,7 @@ async function rereadPrograms(): Promise<void> {
 }
 
 async function init(): Promise<void> {
+  document.querySelectorAll("button").forEach(tabStop);
   // Listening comes first: the app's own first reading may end at any moment.
   await onSnapshotUpdated((snap) => {
     // The result of an earlier refresh or switch says nothing about a later reading.

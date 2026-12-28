@@ -240,6 +240,8 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .row:hover { background: var(--fill); }
 .row.cur:not(.out), .row.cur:hover { background: var(--on); box-shadow: var(--on-shadow); }
 .row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 36px; border-radius: 6px; }
+.row-main:focus-visible { outline: none; }
+.row:has(> .row-main:focus-visible) { outline: 2px solid var(--accent); }
 .turn { flex: none; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; font-size: 10.5px; font-weight: 600; color: var(--t3); }
 .turn.on { background: var(--t1); color: var(--inv); }
 .turn.on:empty { width: 7px; height: 7px; margin: 0 5px; }

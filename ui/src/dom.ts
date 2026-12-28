@@ -11,6 +11,11 @@ export function byId<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
+/** WebKit's Tab key passes over a button without a tab index of its own, unless the system says otherwise. */
+export function tabStop(button: HTMLButtonElement): void {
+  button.tabIndex = 0;
+}
+
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   className?: string,
@@ -18,6 +23,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 ): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (className) node.className = className;
+  if (node instanceof HTMLButtonElement) tabStop(node);
   // WebKit breaks a line inside "12:49" and "gpt-6.3" and after "(" and "/", also with `word-break: keep-all`: such a
   // word stays whole. A web address in the sentence of a provider can be longer than the line and may break.
   text?.split(/(\S*[:(]\d\S*|\/[a-z]\S*|[a-z]+-\S*\d\S*)/).forEach((part, i) => {
