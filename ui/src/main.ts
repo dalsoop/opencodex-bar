@@ -15,16 +15,9 @@ import {
   resetText,
   resolveProviders,
 } from "./providers";
-import {
-  askOwn,
-  hasPrograms,
-  leavePrograms,
-  programsMark,
-  readPrograms,
-  renderProgramRail,
-  renderPrograms,
-  type Host,
-} from "./programs";
+import { isListLate, leaveModels, modelsMark, readModels, renderModels } from "./modelPane";
+import { forgetProblem, type Host } from "./parts";
+import { askOwn, leavePrograms, programs, programsMark, readPrograms, renderProgramRail, renderPrograms } from "./programs";
 import {
   accountState,
   canSwitchTo,
@@ -62,7 +55,7 @@ import type {
 
 let currentConfig: AppConfig | null = null;
 let currentSnapshot: HubSnapshot | null = null;
-type Tab = "accounts" | "programs" | "coupons";
+type Tab = "accounts" | "programs" | "models" | "coupons";
 let tab: Tab = "accounts";
 let settingsOpen = false;
 let switching = false;
@@ -382,10 +375,13 @@ const host: Host = {
     currentSnapshot = snapshot;
   },
   redraw: () => renderMain(),
+  reread: () => rereadHere(),
   showPrograms: () => showTab("programs"),
+  showModels: () => showTab("models"),
   showAccounts: selectProvider,
   showCoupons: () => showTab("coupons"),
   openAccountsPage,
+  openModelsPage: () => void openDashboard(`${hubBaseUrl()}/#models`).catch(() => {}),
   switchAccount: doSwitch,
 };
 
@@ -394,7 +390,15 @@ function showTab(next: Tab): void {
   settingsOpen = false;
   notice = "";
   leavePrograms();
+  leaveModels();
+  forgetProblem();
   renderMain();
+  if (next === "models") void rereadModels();
+}
+
+async function rereadModels(): Promise<void> {
+  await readModels();
+  if (tab === "models") renderMain();
 }
 
 function renderTabs(): void {
@@ -404,9 +408,10 @@ function renderTabs(): void {
   const extra: Record<Tab, HTMLElement | null> = {
     accounts: null,
     programs: programsMark(currentSnapshot),
+    models: modelsMark(currentSnapshot),
     coupons: tickets ? el("span", "cnt", String(tickets)) : null,
   };
-  const tabs = (["accounts", "programs", "coupons"] as const).filter((name) => name !== "programs" || hasPrograms());
+  const tabs = (["accounts", "programs", "models", "coupons"] as const).filter((name) => name !== "programs" || programs().length);
   list.replaceChildren(
     ...tabs.map((name, i) => {
       const on = name === tab;
@@ -428,11 +433,11 @@ function renderTabs(): void {
 }
 
 function renderMain(): void {
-  const views: Record<Tab, string> = { accounts: "view-main", programs: "view-programs", coupons: "view-coupons" };
+  const views: Record<Tab, string> = { accounts: "view-main", programs: "view-programs", models: "view-models", coupons: "view-coupons" };
   for (const [name, id] of Object.entries(views)) byId<HTMLElement>(id).classList.toggle("hidden", settingsOpen || name !== tab);
   byId<HTMLElement>("view-settings").classList.toggle("hidden", !settingsOpen);
-  // The coupons are one list over all accounts: no rail beside it.
-  byId<HTMLElement>("shell").classList.toggle("one", tab === "coupons" && !settingsOpen);
+  // The coupons are one list over all accounts and the models one over all providers: no rail beside them.
+  byId<HTMLElement>("shell").classList.toggle("one", (tab === "coupons" || tab === "models") && !settingsOpen);
   renderTabs();
   const settingsBtn = byId<HTMLButtonElement>("btn-settings");
   settingsBtn.classList.toggle("active", settingsOpen);
@@ -446,6 +451,7 @@ function renderMain(): void {
     const selected = resolveSelection(ordered);
     renderRail(ordered, selected);
     if (!settingsOpen && tab === "accounts") renderDetail(selected);
+    if (!settingsOpen && tab === "models") renderModels(host);
     if (!settingsOpen && tab === "coupons") renderCoupons(currentSnapshot, openAccountsPage, showAccount);
   }
 
@@ -596,9 +602,13 @@ async function init(): Promise<void> {
     currentSnapshot = snap;
     renderMain();
     void rereadHere();
+    if (tab === "models" && isListLate()) void rereadModels();
   });
   // The window comes to the front each time it is opened.
-  window.addEventListener("focus", () => void rereadHere());
+  window.addEventListener("focus", () => {
+    void rereadHere();
+    if (tab === "models") void rereadModels();
+  });
   const [st] = await Promise.all([getState(), readPrograms(), readEnds()]);
   currentConfig = st.config;
   currentSnapshot = st.snapshot;

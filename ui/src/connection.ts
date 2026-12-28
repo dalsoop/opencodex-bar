@@ -97,7 +97,7 @@ export function blocked(state: ClientState, snap: Snap): Block | null {
   if (out) {
     const tickets = accounts.some((a) => a.tickets?.items?.length || a.quota?.resetCredits);
     const changed = state.client === "claude" && mapChange(snap);
-    // Another model is his to choose in the list below; none is put forward here.
+    // Another model is his to choose in the tab for models; none is put forward here.
     const ways: Way[] = changed ? [{ kind: "undoMap", label: t("action.undo") }] : [];
     if (tickets) ways.push({ kind: "coupons", label: t("block.coupons") });
     if (!ways.length) ways.push(toOwn);

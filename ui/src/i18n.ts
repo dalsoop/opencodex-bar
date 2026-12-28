@@ -94,6 +94,11 @@ export function translateBackendError(raw: unknown): string {
     const key = `error.map.${reason}`;
     return reason && t(key) !== key ? t(key) : t("error.map", { status });
   }
+  if (s.startsWith("err:model_list:")) {
+    const [status, reason] = s.slice("err:model_list:".length).split(":");
+    const key = `error.models.${reason}`;
+    return reason && t(key) !== key ? t(key) : t("error.models", { status });
+  }
   if (s.startsWith("err:switch_failed:")) {
     const [status, ...reason] = s.slice("err:switch_failed:".length).split(":");
     const known: Record<string, string> = { "account is paused": "error.switchPaused", not_taken_over: "error.switchNotTaken" };

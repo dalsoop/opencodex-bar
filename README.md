@@ -26,15 +26,18 @@
   <img src='docs/screenshots/popover-main.png' alt='GUJO OpenCodex Bar popover: the accounts of each provider with the share of every quota that is used' width='760' />
 </p>
 
-## Three tabs
+## Four tabs
 
 - **Accounts**: one line per account, in the order in which OpenCodex uses them: the one in use, the next ones, then those that come back later, the paused ones last. Point at a line, or go to it with the keyboard, for every quota, its reset and the reason of a block. Click it to enter or change the day on which the subscription ends, and to open the provider's page of that subscription. The day is kept on this computer only.
-- **Programs**: whether Claude Code and Codex on this computer go through OpenCodex or straight to their own provider, and which model answers. When an account is refused, all accounts are used up or OpenCodex is down, the tab says so. Every change asks first and can be undone.
+- **Programs**: whether Claude Code and Codex on this computer go through OpenCodex or straight to their own provider, and which model and account answered last. When an account is refused, all accounts are used up or OpenCodex is down, the tab says so. Every change asks first and can be undone.
+- **Models**: every model of OpenCodex under its provider, each with OpenCodex's own switch. A model that is off leaves the lists that programs pick from, on every computer; a program that asks for it by name still gets its answer. Each provider has **All on** and **All off** for the models shown, and **Undo** brings back exactly the former set. Models that somebody asked for lately, or that a setting of OpenCodex names, are marked. A click on a model lets it answer instead: for new sessions on this computer, or for Claude on every computer.
 - **Coupons**: the usage resets of all accounts, the one that expires first at the top, and below them the subscription ends you entered, the soonest first.
 
 <p align="center">
-  <img src='docs/screenshots/popover-programs.png' alt='The Programs tab with all Claude accounts used up: what is blocked, the first reset and the models to choose from' width='560' />
+  <img src='docs/screenshots/popover-models.png' alt='The Models tab: one line per provider with its number of models that are on and the buttons for all of them, and the switches of one provider' width='560' />
 </p>
+
+**What the app writes.** The accounts, the models and what answers in place of what belong to OpenCodex, so such a change reaches every computer that uses it: switching the account in use, a model on or off, whether new models start disabled, and the model that answers for Claude everywhere. The app sends each of them only when you press it, and then shows what OpenCodex holds.
 
 Switching a program changes only the few keys of its own settings file that decide the connection and the model. Everything else in the file stays as it is, byte for byte, and no key is shown or copied.
 
@@ -147,11 +150,12 @@ Settings are saved to `opencodex-bar/config.json` in your user config directory,
 <details>
 <summary><b>Hub API</b></summary>
 
-The app calls three endpoints, all with the Read Key in the `x-opencodex-hub-accounts-key` header, and after a reading that failed OpenCodex's own `GET /healthz`, without a key.
+The app calls four endpoints, all with the Read Key in the `x-opencodex-hub-accounts-key` header, and after a reading that failed OpenCodex's own `GET /healthz`, without a key.
 
 - `GET /v1/hub-accounts` returns `{ "schemaVersion": 1, "providers": { ... } }`. The refresh button and **Refresh quotas** in the menu add `?refresh=1`, asking the Hub to read the providers again rather than answer from what it holds; the regular poll never does. A Hub that ignores the parameter still works. An optional `readAt` (milliseconds) is the time of the values; a document that still comes after 45 seconds counts as no new answer. Without it the app takes its own clock.
 - `POST /v1/hub-accounts/switch` takes `{ "provider": "...", "idSuffix": "...." }`.
 - `POST /v1/hub-accounts/model-map` lets another model answer for every computer that asks the Hub. It takes `{ "from": "<model>" | "*", "to": "<model>" | null, "was": "<model>" | null }`: `*` is every Claude model, `null` in `to` ends the change, and `was` is what the app showed, so that two computers do not overwrite each other. The app offers this only to a Hub whose answer has `modelMap.bar`.
+- `GET /v1/hub-accounts/model-list` returns every model with its switch, asked for when the Models tab opens: `{ "models": [{ "provider", "id", "name", "on", "used", "in" }], "newModels": "on" | "off" | "admit" | null }`. `used` is `{ "requests", "by": [{ "name", "requests" }] }` for a model that somebody asked for lately, else `null`; `in` lists the settings that name it (`combo:<id>`, `subagent`, …). `POST` to the same path takes one of `{ "changes": [{ "provider", "id", "on" }] }`, `{ "undo": <as it came> }` or `{ "newModels": "on" | "off" }` and answers with the list read back and an `undo` that restores what this change altered; `409` with the list means that only a part went through. Behind it are OpenCodex's own `PUT /api/model-visibility` and `PUT /api/model-discovery`.
 
 Every field of the answer reaches the window except the ids and secrets; `ui/test/hub-accounts.json` is an example with invented accounts. Beyond the account's name, plan, `quota` and `health`, all fields are optional:
 

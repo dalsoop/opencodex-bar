@@ -8,6 +8,9 @@ import type {
   GetStateResponse,
   HubSnapshot,
   MapWish,
+  ModelList,
+  ModelListAnswer,
+  ModelListWish,
   ProviderId,
   ReloadResponse,
 } from "./types";
@@ -64,6 +67,14 @@ export function changeClient(client: ClientId, wish: ClientWish): Promise<Client
 
 export function changeModelMap(wish: MapWish): Promise<HubSnapshot> {
   return window.__TAURI__.core.invoke<HubSnapshot>("change_model_map", { wish });
+}
+
+export function modelList(): Promise<ModelList> {
+  return window.__TAURI__.core.invoke<ModelList>("model_list");
+}
+
+export function changeModelList(wish: ModelListWish): Promise<ModelListAnswer> {
+  return window.__TAURI__.core.invoke<ModelListAnswer>("change_model_list", { wish });
 }
 
 export function subscriptionEnds(): Promise<Ends> {

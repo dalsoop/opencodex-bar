@@ -357,7 +357,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .stack h2 { font-size: 12.5px; font-weight: 600; word-break: keep-all; }
 .head { display: flex; align-items: center; min-height: 28px; margin-top: 4px; }
 .head h2 { flex: 1; padding-left: 6px; font-size: 12px; color: var(--t2); }
-.head + .models, .head + .ask, .head + .fcard { margin-top: -4px; }
+.head + .ask, .head + .fcard { margin-top: -4px; }
 .seg { flex: none; display: inline-flex; padding: 2px; border-radius: 8px; background: var(--fill2); }
 .seg button { padding: 4px 11px; border-radius: 6px; font-weight: 500; color: var(--t2); }
 .seg button.on { background: var(--seg-on); box-shadow: var(--on-shadow); color: var(--t1); font-weight: 600; }
@@ -371,6 +371,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .acts.end { justify-content: flex-end; }
 .note { font-size: 11px; line-height: 1.5; color: var(--t2); word-break: keep-all; }
 .note.pad, .under { padding: 0 6px; }
+.under { display: flex; gap: 14px; }
 
 .fcard { padding: 11px 14px 12px; border: 1px solid var(--line); border-radius: 10px; }
 .fcard[tabindex] { cursor: default; }
@@ -404,17 +405,57 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .from { display: flex; align-items: center; gap: 8px; margin: 6px 0 0 24px; font-size: 11px; color: var(--t2); }
 .from span { flex: none; }
 
-.models { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.mg { display: flex; align-items: center; gap: 7px; padding: 9px 12px 4px; font-size: 11px; font-weight: 600; color: var(--t2); }
-.mg:not(:first-child) { border-top: 1px solid var(--line); }
-.mg .s { margin-left: auto; font-weight: 500; color: var(--t3); }
-.mr { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 12px 6px 33px; }
-.mr:last-child, .mr:has(+ .mg) { padding-bottom: 9px; }
-.mr:not(:disabled):hover { background: var(--fill); }
-.mr.on .n { font-weight: 600; }
-.mr:disabled { cursor: default; }
-.mr:disabled:not(.on) { color: var(--t3); }
-.models > .ask { margin: 2px 10px 10px; }
+/* ── models ───────────────────────────────────────────────── */
+.mtop { display: flex; flex-direction: column; gap: 10px; }
+.mtop:empty { display: none; }
+.tools { display: flex; align-items: center; gap: 8px; }
+.tools > .input { flex: 1; min-width: 0; min-height: 27px; -webkit-appearance: none; appearance: none; }
+.tools .seg button { padding: 3px 9px; font-size: 11.5px; }
+/* One height for every search and fold: the window must not jump while he types. */
+.mlist { --head: 36px; height: 500px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); overflow-y: auto; scrollbar-width: none; }
+.mlist::-webkit-scrollbar { display: none; }
+.mfoot { display: flex; align-items: center; justify-content: space-between; padding: 0 6px; font-size: 11.5px; }
+.newm { display: flex; align-items: center; gap: 9px; color: var(--t2); }
+.switch { flex: none; position: relative; width: 26px; height: 16px; border-radius: 8px; background: var(--track); transition: background-color 0.12s ease; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); transition: transform 0.12s ease; }
+.switch.on { background: var(--accent); }
+.switch.on::after { transform: translateX(10px); }
+.switch:disabled { opacity: 0.5; cursor: default; }
+/* The providers' lines pile up at both ends, so that each one stays in sight while the models of one scroll between them. */
+.mg {
+  position: sticky;
+  z-index: 1;
+  top: calc(var(--i) * var(--head));
+  bottom: calc((var(--groups) - 1 - var(--i)) * var(--head));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--head);
+  padding: 0 7px 0 10px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+:is(.mr, .ask) + .mg { border-top: 1px solid var(--line); }
+.mlist > :is(.mr, .ask), .mr > * { scroll-margin: calc((var(--i) + 1) * var(--head)) 0 calc((var(--groups) - 1 - var(--i)) * var(--head)); }
+.mg > .btn { padding: 4px 9px; font-size: 11px; }
+.fold { flex: 1; align-self: stretch; min-width: 0; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--t2); }
+.fold:focus-visible { outline-offset: -3px; }
+.fold:disabled { cursor: default; }
+.fold > b { font-weight: 600; color: var(--t1); }
+.fold > .s { flex: none; font-size: 11px; color: var(--t3); }
+.chev { flex: none; width: 6px; height: 6px; margin: 0 4px 0 2px; border: solid var(--t3); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+.chev.open { transform: translateY(-2px) rotate(45deg); }
+.fold:disabled > .chev { visibility: hidden; }
+.mr { position: relative; display: flex; align-items: center; gap: 7px; min-height: 29px; padding: 0 12px 0 50px; }
+.mr:has(> .n:enabled):hover { background: var(--fill); }
+.mr > .go { right: 45px; }
+.mr:hover > .go { opacity: 1; pointer-events: auto; }
+.mr:has(> .go):hover > :is(.badge, .used) { visibility: hidden; }
+.mr > .n { flex: 1; min-height: 29px; font-weight: 500; }
+.mr > .n:disabled { cursor: default; }
+.mr.off > .n { color: var(--t3); }
+.used { flex: none; font-size: 10.5px; color: var(--t2); }
+.mlist > .ask { margin: 2px 10px 10px 40px; }
 
 
 /* ── settings ─────────────────────────────────────────────── */
@@ -561,6 +602,13 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   .pane > main { overflow-y: visible; }
   .idrow { min-height: 34px; }
   .pin-star { width: 34px; height: 34px; }
+  .mlist { --head: 48px; height: auto; overflow: clip; }
+  .mg { top: 0; bottom: auto; }
+  .mr, .mr > .n { min-height: 44px; }
+  .switch { width: 42px; height: 26px; border-radius: 13px; }
+  .switch::after { width: 22px; height: 22px; }
+  .switch.on::after { transform: translateX(16px); }
+  .mg > .btn, .tools .seg button { min-height: 34px; }
   .row, .row-main { min-height: 44px; }
   /* A tap opens the detail under its row and shows what the row can do. */
   .row { flex-wrap: wrap; }
