@@ -61,6 +61,15 @@ impl Default for AppConfig {
     }
 }
 
+impl AppConfig {
+    fn keep_setup_fields(&mut self, file: AppConfig) {
+        self.sops_file = file.sops_file;
+        self.sops_key_file = file.sops_key_file;
+        self.client_base = file.client_base;
+        self.client_key_command = file.client_key_command;
+    }
+}
+
 /// What opencodex sends and this app does not calculate with. It goes on to the window as it is, so a new field is
 /// never lost on the way there.
 type More = serde_json::Map<String, serde_json::Value>;
@@ -287,6 +296,13 @@ fn short_hostname() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .unwrap_or_else(|_| "unknown".to_string())
+}
+
+/// Saves what the window changed. The fields that only `setup` on the command line writes come from the file: it may
+/// have run after the app read them.
+pub fn save_from_window(cfg: &mut AppConfig) -> Result<(), String> {
+    cfg.keep_setup_fields(load_config());
+    save_config(cfg)
 }
 
 /// Mobile cannot spawn `sops`; credentials come from the saved config only.
@@ -909,6 +925,21 @@ mod model_map_tests {
 
     fn wish(to: Option<&str>, was: Option<&str>) -> MapWish {
         MapWish { from: "*".into(), to: to.map(str::to_string), was: was.map(str::to_string) }
+    }
+
+    #[test]
+    fn a_save_from_the_window_keeps_what_setup_wrote_meanwhile() {
+        let mut window = AppConfig { language: "ko".into(), client_base: "https://old.example".into(), ..Default::default() };
+        let file = AppConfig {
+            client_base: "https://hub.example".into(),
+            client_key_command: "/path/key".into(),
+            sops_file: "/path/file".into(),
+            sops_key_file: "/path/age".into(),
+            ..Default::default()
+        };
+        window.keep_setup_fields(file.clone());
+        let expected = AppConfig { language: "ko".into(), ..file };
+        assert_eq!(serde_json::to_value(window).unwrap(), serde_json::to_value(expected).unwrap());
     }
 
     #[test]

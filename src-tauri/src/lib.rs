@@ -9,7 +9,7 @@ mod hub;
 mod tray_icon;
 
 use hub::{
-    fetch_hub_snapshot, load_config, resolve_creds, save_config, switch_hub_account, AppConfig,
+    fetch_hub_snapshot, load_config, resolve_creds, save_from_window, switch_hub_account, AppConfig,
     HubSnapshot, MapWish, ResolvedCreds,
 };
 #[cfg(desktop)]
@@ -396,9 +396,9 @@ async fn change_model_map(app: AppHandle, state: State<'_, AppState>, wish: MapW
 async fn update_config(
     app: AppHandle,
     state: State<'_, AppState>,
-    config: AppConfig,
+    mut config: AppConfig,
 ) -> Result<HubSnapshot, String> {
-    save_config(&config)?;
+    save_from_window(&mut config)?;
     {
         let mut guard = state.lock().await;
         if guard.config.hub_base != config.hub_base {
@@ -431,17 +431,18 @@ async fn change_client() -> Result<Vec<serde_json::Value>, String> {
     Ok(Vec::new())
 }
 
-/// How the programs of this computer are connected, read from their files every time: others write those too.
+/// How the programs of this computer are connected, read from their files every time: others write those too, and
+/// `setup` on the command line writes ours.
 #[cfg(desktop)]
 #[tauri::command]
-async fn client_states(state: State<'_, AppState>) -> Result<Vec<ClientState>, String> {
-    Ok(Clients::of(&state.lock().await.config).states())
+async fn client_states() -> Result<Vec<ClientState>, String> {
+    Ok(Clients::of(&load_config()).states())
 }
 
 #[cfg(desktop)]
 #[tauri::command]
-async fn change_client(state: State<'_, AppState>, client: Client, wish: Wish) -> Result<Vec<ClientState>, String> {
-    let clients = Clients::of(&state.lock().await.config);
+async fn change_client(client: Client, wish: Wish) -> Result<Vec<ClientState>, String> {
+    let clients = Clients::of(&load_config());
     clients.apply(client, wish)?;
     Ok(clients.states())
 }
@@ -569,7 +570,7 @@ async fn toggle_pin(
         } else {
             guard.config.pinned.push(provider);
         }
-        save_config(&guard.config)?;
+        save_from_window(&mut guard.config)?;
         (guard.config.clone(), guard.snapshot.clone())
     };
     update_tray(&app, &cfg, snap.as_ref());
