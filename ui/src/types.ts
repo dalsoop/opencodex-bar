@@ -225,9 +225,11 @@ export interface ClientState {
 
 export type ClientWish = { route: Route } | { model: string } | "undo";
 
-/** The last day of subscriptions ("2027-01-27") by `HubAccount.ownId`, as entered here. */
-export type Ends = Record<string, string>;
-export type EndWish = { set: string } | "extend" | "clear";
+/** What was entered for a subscription, as days ("2027-01-28"): when it was paid, with the next payment, or when it ends. */
+export type PlanDate = { kind: "payment"; paid: string; next: string } | { kind: "end"; end: string };
+/** By `HubAccount.ownId`. */
+export type PlanDates = Record<string, PlanDate>;
+export type PlanDateWish = { payment: string } | { end: string } | "clear";
 
 export interface AppConfig {
   hubBase: string;
