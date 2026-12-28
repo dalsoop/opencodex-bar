@@ -26,6 +26,18 @@
   <img src='docs/screenshots/popover-main.png' alt='GUJO OpenCodex Bar popover: the accounts of each provider with the share of every quota that is used' width='760' />
 </p>
 
+## Three tabs
+
+- **Accounts**: one line per account, in the order in which OpenCodex uses them: the one in use, the next ones, then those that come back later, the paused ones last. Point at a line, or go to it with the keyboard, for every quota, its reset and the reason of a block.
+- **Programs**: whether Claude Code and Codex on this computer go through OpenCodex or straight to their own provider, and which model answers. When an account is refused, all accounts are used up or OpenCodex is down, the tab says so and offers the way on. Every change asks first and can be undone.
+- **Coupons**: the usage resets of all accounts, the one that expires first at the top.
+
+<p align="center">
+  <img src='docs/screenshots/popover-programs.png' alt='The Programs tab with all Claude accounts used up: it offers to go on with another model' width='560' />
+</p>
+
+Switching a program changes only the few keys of its own settings file that decide the connection and the model. Everything else in the file stays as it is, byte for byte, and no key is shown or copied.
+
 ## On a phone
 
 <p align="center">
@@ -98,6 +110,8 @@ BIN="/Applications/OpenCodex Bar.app/Contents/MacOS/opencodex-bar"
 "$BIN" status --json
 "$BIN" doctor --json
 "$BIN" switch --provider anthropic --suffix a1b2 --json
+"$BIN" clients --json
+"$BIN" client --client claude --route own --json
 "$BIN" capabilities --json
 ```
 
@@ -107,6 +121,8 @@ BIN="/Applications/OpenCodex Bar.app/Contents/MacOS/opencodex-bar"
 | `status` | Shows the saved settings (secrets hidden) and a usage summary per provider. |
 | `doctor` | Checks the config file, credentials and connection, with a fix for each problem. |
 | `switch` | Makes the account whose id ends in `--suffix` the one in use for `--provider`. |
+| `clients` | Shows how Claude Code and Codex on this computer are connected. |
+| `client` | Changes one of them: `--client claude\|codex` with `--route opencodex\|own`, `--model <name>` or `--undo`. |
 | `capabilities` | Lists commands, flags and exit codes. |
 
 Exit codes: `0` success, `1` failure, `64` wrong usage.
@@ -117,6 +133,7 @@ Exit codes: `0` success, `1` failure, `64` wrong usage.
 | `--read-key <KEY>` | Read Key |
 | `--cf-id <ID>`, `--cf-secret <SECRET>` | Cloudflare Access service token |
 | `--sops-file <PATH>`, `--sops-key-file <PATH>` | Read the credentials from a SOPS-encrypted file instead of saving a Read Key |
+| `--client-base <URL>`, `--client-key-command <CMD>` | Address of OpenCodex for Claude Code on this computer, and the command that prints its key. Only needed to connect a Claude Code that was never connected. |
 | `--pinned <p1,p2,...>` | Providers shown in the menu bar |
 | `--lang <auto\|en\|ko>` | Interface language |
 | `--interval <seconds>` | Refresh interval, 15 or more |
@@ -130,19 +147,28 @@ Settings are saved to `opencodex-bar/config.json` in your user config directory,
 <details>
 <summary><b>Hub API</b></summary>
 
-The app calls two endpoints, both with the Read Key in the `x-opencodex-hub-accounts-key` header.
+The app calls three endpoints, all with the Read Key in the `x-opencodex-hub-accounts-key` header.
 
 - `GET /v1/hub-accounts` returns `{ "schemaVersion": 1, "providers": { ... } }`. The refresh button and **Refresh quotas** in the menu add `?refresh=1`, asking the Hub to read the providers again rather than answer from what it holds; the regular poll never does. A Hub that ignores the parameter still works.
 - `POST /v1/hub-accounts/switch` takes `{ "provider": "...", "idSuffix": "...." }`.
+- `POST /v1/hub-accounts/model-map` lets another model answer for every computer that asks the Hub. It takes `{ "from": "<model>" | "*", "to": "<model>" | null, "was": "<model>" | null }`: `*` is every Claude model, `null` in `to` ends the change, and `was` is what the app showed, so that two computers do not overwrite each other. The app offers this only to a Hub whose answer has `modelMap.bar`.
 
 Every field of the answer reaches the window except the ids and secrets; `ui/test/hub-accounts.json` is an example with invented accounts. Beyond the account's name, plan, `quota` and `health`, all fields are optional:
 
 | Field of an account | What the app shows |
 | --- | --- |
 | `quotaFailure` | Why the Hub could not read the quota the last time (`rate_limited`, `timeout`, …). The numbers turn pale and carry the time of their reading (`quota.updatedAt`). |
-| `refused` | `{ "model", "since", "last", "passes" }`: the provider refuses requests of this account whatever its quota says. `passes` names a model that still goes through. |
+| `refused` | `{ "model", "since", "last", "passes", "says" }`: the provider refuses requests of this account whatever its quota says. `passes` names a model that still goes through. `says` is the provider's own sentence, shown as it is; without names, addresses and ids. |
 | `tickets` | `{ "state": "read" \| "failed", "items": [{ "name", "left", "endsAt", "clears", "usableNow" }] }`: reset tickets by name, with their expiry and what they reset. "None" and "could not be read" are told apart. |
 | `hub` | OpenCodex's own row of the account: the end of a cooldown (`health.until`) and why it was paused (`pauseDetails`). |
+
+Beside `providers` the answer can have three more fields, all optional:
+
+| Field | What the app shows |
+| --- | --- |
+| `models` | `{ "claude": [{ "id", "name", "provider", "window" }], "codex": [...] }`: the models each program can ask for. Without it there is no list to choose from. |
+| `answered` | `{ "claude": { "asked", "served", "provider", "idSuffix", "at" }, "codex": ... }`: the last answer, over all computers with the same key. |
+| `modelMap` | `{ "entries": { "<model>": "<route>" }, "bar": null \| { "from", "to", "at", "kept" } }`: the models the Hub answers in place of others, and the one change made from this app. |
 
 Without `tickets` the app reads `quota.resetCredits` and `quota.resetCreditExpiries` (milliseconds since the epoch). The app never spends a ticket and never resumes or pauses an account: the links beside them open that provider's accounts in the Hub dashboard (`/#providers?provider=<id>&tab=accounts`), in a window of the app itself (the system browser on mobile). That window keeps its own web storage, so a dashboard sign-in there lasts across openings and restarts.
 
@@ -153,13 +179,13 @@ After a switch the app reads the accounts back and says so only when the Hub has
 <details>
 <summary><b>Same words and rules as OpenCodex</b></summary>
 
-The popover shows an account as OpenCodex's own account list does: the used share, the same states, colours and words. The words are generated from OpenCodex's source into `ui/public/locales/opencodex.*.json`. Take them again before a release:
+The popover shows an account with the used share, the states and the words of OpenCodex's own account list. The colours are the app's own: a bar has the colour of its provider and turns grey when the account cannot go on. The words are generated from OpenCodex's source into `ui/public/locales/opencodex.*.json`. Take them again before a release:
 
 ```bash
 bun run words            # from the latest OpenCodex release, or name a tag
 ```
 
-The rules behind the states are in `src-tauri/src/hub.rs`, with tests. The command stops when OpenCodex changes the share from which it warns.
+The rules behind the states and the order of the accounts are in `src-tauri/src/hub.rs`, with tests. The order follows OpenCodex's default for each provider: one account until it is used up, then the next one; for Codex the least used one.
 
 </details>
 

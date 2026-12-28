@@ -12,12 +12,7 @@ async function get(url: string): Promise<Response> {
 
 const tag = process.argv[2] ?? (await (await get(`https://api.github.com/repos/${REPO}/releases/latest`)).json()).tag_name;
 const source = async (path: string) => (await get(`https://raw.githubusercontent.com/${REPO}/${tag}/gui/src/${path}`)).text();
-const [en, ko, table, bars] = await Promise.all(
-  ["i18n/en.ts", "i18n/ko.ts", "i18n/account-probe-copy.ts", "components/QuotaBars.tsx"].map(source)
-);
-if (!bars.includes("QUOTA_WARN_THRESHOLD = 80;")) {
-  throw new Error(`opencodex ${tag} no longer warns at 80 %: change WARN_PERCENT in hub.rs and providers.ts, then this line`);
-}
+const [en, ko, table] = await Promise.all(["i18n/en.ts", "i18n/ko.ts", "i18n/account-probe-copy.ts"].map(source));
 
 const STRING = '"(?:[^"\\\\]|\\\\.)*"';
 const keys = Object.keys(await Bun.file("ui/public/locales/opencodex.en.json").json());

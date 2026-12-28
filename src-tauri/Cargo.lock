@@ -2470,7 +2470,7 @@ dependencies = [
 
 [[package]]
 name = "opencodex-bar"
-version = "0.2.14"
+version = "0.2.15"
 dependencies = [
  "cc",
  "chrono",
@@ -2483,6 +2483,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-opener",
  "tokio",
+ "toml",
 ]
 
 [[package]]

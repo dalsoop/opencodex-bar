@@ -37,7 +37,7 @@ test("the windows of a Codex account have the names of its own page in opencodex
 
 test("a reset is a time left in the account table, and outside it a date unless it is near", () => {
   const others = [600, 780, 1440, 2880, 7 * 1440].map((m) => resetText(minutes(m), false));
-  expect(others).toEqual(["10시간 후 초기화", "내일 01:00 초기화", "내일 12:00 초기화", "12월 30일, 12:00 초기화", "2027년 1월 4일, 12:00 초기화"]);
+  expect(others).toEqual(["10시간 후 초기화", "내일 01:00 초기화", "내일 12:00 초기화", "12월 30일, 12:00 초기화", "1월 4일, 12:00 초기화"]);
   expect(resetText(new Date(2026, 11, 28, 23, 45).getTime(), false)).toBe("오늘 23:45 초기화");
   expect(resetText(minutes(7 * 1440), true)).toBe("7일 후 초기화");
   expect([resetText(minutes(-1), false), resetText(null, true)]).toEqual(["", ""]);
@@ -48,8 +48,8 @@ test("a quota that nobody measured has no rows", () => {
   expect(quotaPools({ resetCredits: 1, updatedAt: now })).toEqual([]);
 });
 
-test("a share turns amber where the number shown reaches 80", () => {
-  expect([0, 79.4, 79.5, 100].map(quotaTone)).toEqual(["ok", "ok", "warn", "warn"]);
+test("a meter keeps the provider's colour until all is used", () => {
+  expect([0, 80, 99.4, 99.5, 100].map(quotaTone)).toEqual(["brand", "brand", "brand", "off", "off"]);
 });
 
 test("the time to a reset has two units, also from Codex's seconds, and none once it has passed", () => {

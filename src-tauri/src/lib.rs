@@ -1,5 +1,7 @@
 #[cfg(desktop)]
 mod cli;
+#[cfg(desktop)]
+mod clients;
 #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
 mod gujo;
 mod hub;
@@ -7,9 +9,11 @@ mod hub;
 mod tray_icon;
 
 use hub::{
-    fetch_hub_snapshot, load_config, resolve_creds, save_config, switch_hub_account, AppConfig,
-    HubSnapshot, ResolvedCreds,
+    fetch_hub_snapshot, load_config, resolve_creds, save_from_window, switch_hub_account, AppConfig,
+    HubSnapshot, MapWish, ResolvedCreds,
 };
+#[cfg(desktop)]
+use clients::{Client, ClientState, Clients, Wish};
 #[cfg(desktop)]
 use hub::{Flag, Out};
 #[cfg(desktop)]
@@ -256,7 +260,7 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
                 out_parts.push(format!("{} {}", name, out.back_at.map_or(words.out.to_string(), local_time)));
             }
         }
-        slots.push(BarSlot { used_percent: used, blocked: blocked.is_some(), all_out: out.is_some(), usable_count: usable, brand_rgb: brand_rgb(pid) });
+        slots.push(BarSlot { used_percent: used, needs_reauth: blocked == Some(Flag::Reauth), usable_count: usable, brand_rgb: brand_rgb(pid) });
     }
     let stale = snap.map(|s| s.error.is_some()).unwrap_or(true);
     let img = render_tray_image(&slots, stale);
@@ -349,6 +353,15 @@ async fn refresh_now(app: AppHandle, state: State<'_, AppState>) -> Result<HubSn
     Ok(refresh_inner(&app, &state, true).await)
 }
 
+async fn hub_access(state: &AppState) -> Result<(AppConfig, ResolvedCreds), String> {
+    let mut guard = state.lock().await;
+    if guard.creds.is_none() {
+        guard.creds = resolve_creds(&guard.config);
+    }
+    let creds = guard.creds.clone().ok_or_else(|| "err:no_auth_key".to_string())?;
+    Ok((guard.config.clone(), creds))
+}
+
 #[tauri::command]
 async fn switch_account(
     app: AppHandle,
@@ -356,14 +369,7 @@ async fn switch_account(
     provider: String,
     id_suffix: String,
 ) -> Result<HubSnapshot, String> {
-    let (cfg, creds) = {
-        let mut guard = state.lock().await;
-        if guard.creds.is_none() {
-            guard.creds = resolve_creds(&guard.config);
-        }
-        (guard.config.clone(), guard.creds.clone())
-    };
-    let creds = creds.ok_or_else(|| "err:no_auth_key".to_string())?;
+    let (cfg, creds) = hub_access(&state).await?;
     switch_hub_account(&cfg, &creds, &provider, &id_suffix).await?;
     state.lock().await.outdate_running();
     let snap = refresh_inner(&app, &state, false).await;
@@ -375,13 +381,24 @@ async fn switch_account(
     Ok(snap)
 }
 
+/// Lets another model answer in place of one, for everybody who asks the Hub, or ends that.
+#[tauri::command]
+async fn change_model_map(app: AppHandle, state: State<'_, AppState>, wish: MapWish) -> Result<HubSnapshot, String> {
+    let (cfg, creds) = hub_access(&state).await?;
+    let changed = hub::change_model_map(&cfg, &creds, &wish).await;
+    // Read again after a refusal too: it says that somebody else changed the map.
+    state.lock().await.outdate_running();
+    let snap = refresh_inner(&app, &state, false).await;
+    changed.map(|()| snap)
+}
+
 #[tauri::command]
 async fn update_config(
     app: AppHandle,
     state: State<'_, AppState>,
-    config: AppConfig,
+    mut config: AppConfig,
 ) -> Result<HubSnapshot, String> {
-    save_config(&config)?;
+    save_from_window(&mut config)?;
     {
         let mut guard = state.lock().await;
         if guard.config.hub_base != config.hub_base {
@@ -399,6 +416,35 @@ async fn update_config(
         }
     }
     Ok(refresh_inner(&app, &state, false).await)
+}
+
+// Claude Code and Codex run on a computer: a phone has neither, and the window leaves their tab out.
+#[cfg(mobile)]
+#[tauri::command]
+async fn client_states() -> Result<Vec<serde_json::Value>, String> {
+    Ok(Vec::new())
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+async fn change_client() -> Result<Vec<serde_json::Value>, String> {
+    Ok(Vec::new())
+}
+
+/// How the programs of this computer are connected, read from their files every time: others write those too, and
+/// `setup` on the command line writes ours.
+#[cfg(desktop)]
+#[tauri::command]
+async fn client_states() -> Result<Vec<ClientState>, String> {
+    Ok(Clients::of(&load_config()).states())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn change_client(client: Client, wish: Wish) -> Result<Vec<ClientState>, String> {
+    let clients = Clients::of(&load_config());
+    clients.apply(client, wish)?;
+    Ok(clients.states())
 }
 
 // Single full-screen webview on mobile: nothing to open, close or resize.
@@ -524,7 +570,7 @@ async fn toggle_pin(
         } else {
             guard.config.pinned.push(provider);
         }
-        save_config(&guard.config)?;
+        save_from_window(&mut guard.config)?;
         (guard.config.clone(), guard.snapshot.clone())
     };
     update_tray(&app, &cfg, snap.as_ref());
@@ -679,6 +725,9 @@ pub fn run() {
             open_onboarding,
             close_onboarding,
             open_dashboard,
+            client_states,
+            change_client,
+            change_model_map,
         ]);
 
     #[cfg(desktop)]
@@ -742,8 +791,7 @@ pub fn run() {
                     .iter()
                     .map(|p| BarSlot {
                         used_percent: None,
-                        blocked: false,
-                        all_out: false,
+                        needs_reauth: false,
                         usable_count: 0,
                         brand_rgb: brand_rgb(p),
                     })
@@ -843,6 +891,7 @@ mod reading_tests {
             auth_source: "manual".into(),
             providers: Default::default(),
             out: Default::default(),
+            beside: Default::default(),
             error: error.map(str::to_string),
         }
     }

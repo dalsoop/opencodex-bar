@@ -34,6 +34,12 @@ pub struct AppConfig {
     pub sops_file: String,
     #[serde(default)]
     pub sops_key_file: String,
+    /// The address of OpenCodex for Claude Code on this computer, and the command that prints its key. A command, not a
+    /// key: with both, a Claude Code that uses its own sign-in can be connected from the window.
+    #[serde(default)]
+    pub client_base: String,
+    #[serde(default)]
+    pub client_key_command: String,
 }
 
 impl Default for AppConfig {
@@ -49,7 +55,18 @@ impl Default for AppConfig {
             cf_access_client_secret: String::new(),
             sops_file: String::new(),
             sops_key_file: String::new(),
+            client_base: String::new(),
+            client_key_command: String::new(),
         }
+    }
+}
+
+impl AppConfig {
+    fn keep_setup_fields(&mut self, file: AppConfig) {
+        self.sops_file = file.sops_file;
+        self.sops_key_file = file.sops_key_file;
+        self.client_base = file.client_base;
+        self.client_key_command = file.client_key_command;
     }
 }
 
@@ -121,6 +138,12 @@ pub struct HubAccount {
     #[serde(default)]
     pub back_at: Option<i64>,
     pub refused: Option<Refused>,
+    /// Its place in the Hub's own list, for one that has no name.
+    #[serde(default)]
+    pub ordinal: usize,
+    /// Its place in the order in which the Hub gives out requests, from 1; none while it gets no request.
+    #[serde(default)]
+    pub turn: Option<usize>,
     #[serde(flatten)]
     pub more: More,
 }
@@ -166,7 +189,24 @@ pub struct HubSnapshot {
     /// The providers of which no account can go on.
     #[serde(default)]
     pub out: HashMap<String, Out>,
+    #[serde(flatten)]
+    pub beside: Beside,
     pub error: Option<String>,
+}
+
+/// What the Hub says beside the accounts. It goes on to the window as it is; a Hub that does not say it leaves it out.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Beside {
+    /// The models each program can ask for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<serde_json::Value>,
+    /// What was asked last and who answered, over all computers with the same key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered: Option<serde_json::Value>,
+    /// The models the Hub answers in place of others, for everybody who asks it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_map: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,6 +302,13 @@ fn short_hostname() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .unwrap_or_else(|_| "unknown".to_string())
+}
+
+/// Saves what the window changed. The fields that only `setup` on the command line writes come from the file: it may
+/// have run after the app read them.
+pub fn save_from_window(cfg: &mut AppConfig) -> Result<(), String> {
+    cfg.keep_setup_fields(load_config());
+    save_config(cfg)
 }
 
 /// Mobile cannot spawn `sops`; credentials come from the saved config only.
@@ -387,7 +434,15 @@ pub fn resolve_creds(cfg: &AppConfig) -> Option<ResolvedCreds> {
 }
 
 fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>, now_ms: i64) -> HashMap<String, Vec<HubAccount>> {
-    for accs in raw.values_mut() {
+    for (provider, accs) in raw.iter_mut() {
+        for (i, a) in accs.iter_mut().enumerate() {
+            a.ordinal = i + 1;
+            a.flag = flag(a, now_ms);
+            a.back_at = back_at(a, now_ms);
+            a.usable = matches!(a.flag, Flag::Ok | Flag::Warning | Flag::Stale);
+            a.used_percent = a.quota.as_ref().and_then(headline);
+        }
+        put_in_order(provider, accs, now_ms);
         for a in accs.iter_mut() {
             if a.id_suffix.is_empty() && !a.id.is_empty() {
                 let chars: Vec<char> = a.id.chars().collect();
@@ -400,25 +455,60 @@ fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>, now_ms: i64) ->
                 row.remove("id");
                 row.remove("slotId");
             }
-            a.flag = flag(a, now_ms);
-            a.back_at = back_at(a, now_ms);
-            a.usable = matches!(a.flag, Flag::Ok | Flag::Warning | Flag::Stale);
-            a.used_percent = a.quota.as_ref().and_then(headline);
         }
     }
     raw
 }
 
+/// Puts the accounts in the order in which the Hub uses them, and those that get no request after them: the used-up
+/// ones by their return, then those that wait for a person, then the paused ones.
+///
+/// The Hub fills one account after the other ("fill-first", `pickNextFillFirstAnthropicAccount` in opencodex's
+/// `anthropic-routing.ts`, `stableGenericRoster` in its `generic-account-failover.ts`): the active one, then round the
+/// ring of the account ids in alphabetical order. Of the Codex accounts it takes the least used one next. A higher
+/// `priority` goes first with both.
+fn put_in_order(provider: &str, accs: &mut [HubAccount], now_ms: i64) {
+    let mut ring: Vec<String> = accs.iter().map(|a| a.id.to_lowercase()).collect();
+    ring.sort();
+    let place = |a: &HubAccount| ring.iter().position(|id| *id == a.id.to_lowercase()).unwrap_or(0);
+    let start = accs.iter().find(|a| a.active).map_or(0, place);
+    let priority = |a: &HubAccount| a.more.get("hub").and_then(|row| row["priority"].as_i64()).unwrap_or(0);
+    let key = |a: &HubAccount| {
+        let group = match a.flag {
+            _ if gets_requests(a, now_ms) => 0,
+            Flag::Paused => 3,
+            Flag::Refused | Flag::Reauth | Flag::Verify => 2,
+            _ => 1,
+        };
+        let used = if provider == "openai" && !a.active { a.used_percent.unwrap_or(0.0).round() as i64 } else { 0 };
+        let round = (place(a) + ring.len() - start) % ring.len();
+        (group, if group == 0 { -priority(a) } else { a.back_at.unwrap_or(i64::MAX) }, used, round)
+    };
+    accs.sort_by_cached_key(key);
+    for (i, a) in accs.iter_mut().enumerate() {
+        a.turn = gets_requests(a, now_ms).then_some(i + 1);
+    }
+}
+
+/// Whether the Hub sends requests to an account. One whose requests the provider refuses still gets them: the Hub
+/// itself calls it healthy.
+fn gets_requests(a: &HubAccount, now_ms: i64) -> bool {
+    let full = a.quota.as_ref().is_some_and(|q| quota_flag(q, now_ms).is_some());
+    a.usable || (a.flag == Flag::Refused && !full && a.health.as_deref().unwrap_or("Healthy") == "Healthy")
+}
+
 #[derive(Deserialize)]
 struct RawHubResponse {
     providers: HashMap<String, Vec<HubAccount>>,
+    #[serde(flatten)]
+    beside: Beside,
 }
 
-/// Address of the accounts read. `force` asks the Hub to read the providers again instead of
-/// answering from what it holds; only a person's refresh sends it, never the poll.
 /// Longer than the Hub gives a provider that does not answer: the accounts must show then too.
 const HUB_TIMEOUT: Duration = Duration::from_secs(25);
 
+/// Address of the accounts read. `force` asks the Hub to read the providers again instead of
+/// answering from what it holds; only a person's refresh sends it, never the poll.
 fn hub_accounts_url(hub_base: &str, force: bool) -> String {
     let base = format!("{}/v1/hub-accounts", hub_base.trim_end_matches('/'));
     if force {
@@ -428,52 +518,14 @@ fn hub_accounts_url(hub_base: &str, force: bool) -> String {
     }
 }
 
-pub async fn fetch_hub_snapshot(
-    cfg: &AppConfig,
-    cached_creds: Option<&ResolvedCreds>,
-    force: bool,
-) -> HubSnapshot {
-    let now_iso = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let owned;
-    let creds = match cached_creds {
-        Some(c) => c,
-        None => match resolve_creds(cfg) {
-            Some(c) => {
-                owned = c;
-                &owned
-            }
-            None => {
-                return HubSnapshot {
-                    fetched_at: now_iso,
-                    auth_source: "none".to_string(),
-                    providers: HashMap::new(),
-                    out: HashMap::new(),
-                    error: Some("err:no_auth_key".to_string()),
-                };
-            }
-        },
-    };
-
-    let url = hub_accounts_url(&cfg.hub_base, force);
-    let client = match reqwest::Client::builder()
+fn hub_request(creds: &ResolvedCreds, method: reqwest::Method, url: &str) -> Result<reqwest::RequestBuilder, String> {
+    let client = reqwest::Client::builder()
         .timeout(HUB_TIMEOUT)
         .user_agent("opencodex-bar/0.1")
         .build()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            return HubSnapshot {
-                fetched_at: now_iso,
-                auth_source: creds.source.clone(),
-                providers: HashMap::new(),
-                out: HashMap::new(),
-                error: Some(e.to_string()),
-            };
-        }
-    };
-
+        .map_err(|e| e.to_string())?;
     let mut req = client
-        .get(&url)
+        .request(method, url)
         .header("x-opencodex-hub-accounts-key", &creds.read_key)
         .header("accept", "application/json");
     if !creds.cf_id.is_empty() && !creds.cf_secret.is_empty() {
@@ -481,42 +533,58 @@ pub async fn fetch_hub_snapshot(
             .header("cf-access-client-id", &creds.cf_id)
             .header("cf-access-client-secret", &creds.cf_secret);
     }
+    Ok(req)
+}
 
-    match req.send().await {
-        Ok(resp) if resp.status().is_success() => match resp.json::<RawHubResponse>().await {
-            Ok(parsed) => {
-                let providers = normalize_accounts(parsed.providers, chrono::Utc::now().timestamp_millis());
-                HubSnapshot {
-                    fetched_at: now_iso,
-                    auth_source: creds.source.clone(),
-                    out: providers.iter().filter_map(|(id, accs)| Some((id.clone(), all_out(accs)?))).collect(),
-                    providers,
-                    error: None,
-                }
-            }
-            Err(e) => HubSnapshot {
-                fetched_at: now_iso,
-                auth_source: creds.source.clone(),
-                providers: HashMap::new(),
-                out: HashMap::new(),
-                error: Some(format!("err:json_parse:{}", e)),
-            },
-        },
-        Ok(resp) => HubSnapshot {
-            fetched_at: now_iso,
-            auth_source: creds.source.clone(),
-            providers: HashMap::new(),
-            out: HashMap::new(),
-            error: Some(format!("err:http:{}", resp.status().as_u16())),
-        },
-        Err(e) => HubSnapshot {
-            fetched_at: now_iso,
-            auth_source: creds.source.clone(),
-            providers: HashMap::new(),
-            out: HashMap::new(),
-            error: Some(format!("err:connect:{}", e)),
-        },
+async fn read_hub(url: &str, creds: &ResolvedCreds) -> Result<RawHubResponse, String> {
+    let req = hub_request(creds, reqwest::Method::GET, url)?;
+    let resp = req.send().await.map_err(|e| format!("err:connect:{}", e))?;
+    if !resp.status().is_success() {
+        return Err(format!("err:http:{}", resp.status().as_u16()));
     }
+    resp.json().await.map_err(|e| format!("err:json_parse:{}", e))
+}
+
+pub async fn fetch_hub_snapshot(
+    cfg: &AppConfig,
+    cached_creds: Option<&ResolvedCreds>,
+    force: bool,
+) -> HubSnapshot {
+    let mut snap = HubSnapshot {
+        fetched_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        auth_source: "none".to_string(),
+        providers: HashMap::new(),
+        out: HashMap::new(),
+        beside: Beside::default(),
+        error: None,
+    };
+    let Some(creds) = cached_creds.cloned().or_else(|| resolve_creds(cfg)) else {
+        snap.error = Some("err:no_auth_key".to_string());
+        return snap;
+    };
+    snap.auth_source = creds.source.clone();
+    match read_hub(&hub_accounts_url(&cfg.hub_base, force), &creds).await {
+        Ok(read) => {
+            snap.providers = normalize_accounts(read.providers, chrono::Utc::now().timestamp_millis());
+            snap.out = snap.providers.iter().filter_map(|(id, accs)| Some((id.clone(), all_out(accs)?))).collect();
+            snap.beside = read.beside;
+        }
+        Err(e) => snap.error = Some(e),
+    }
+    snap
+}
+
+/// Asks the Hub's reader for a change; a refusal is `<what>:<status>:<the reader's word for it>`.
+async fn ask_hub(cfg: &AppConfig, creds: &ResolvedCreds, path: &str, body: serde_json::Value, what: &str) -> Result<(), String> {
+    let url = format!("{}{}", hub_accounts_url(&cfg.hub_base, false), path);
+    let req = hub_request(creds, reqwest::Method::POST, &url)?.json(&body);
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    let status = resp.status();
+    if !status.is_success() {
+        let body: serde_json::Value = resp.json().await.unwrap_or_default();
+        return Err(format!("{}:{}:{}", what, status.as_u16(), body["error"].as_str().unwrap_or_default()));
+    }
+    Ok(())
 }
 
 pub async fn switch_hub_account(
@@ -525,31 +593,22 @@ pub async fn switch_hub_account(
     provider: &str,
     id_suffix: &str,
 ) -> Result<(), String> {
-    let url = format!("{}/v1/hub-accounts/switch", cfg.hub_base.trim_end_matches('/'));
-    let client = reqwest::Client::builder()
-        .timeout(HUB_TIMEOUT)
-        .user_agent("opencodex-bar/0.1")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let body = serde_json::json!({ "provider": provider, "idSuffix": id_suffix });
+    ask_hub(cfg, creds, "/switch", body, "err:switch_failed").await
+}
 
-    let mut req = client
-        .post(&url)
-        .header("x-opencodex-hub-accounts-key", &creds.read_key)
-        .header("content-type", "application/json")
-        .json(&serde_json::json!({ "provider": provider, "idSuffix": id_suffix }));
-    if !creds.cf_id.is_empty() && !creds.cf_secret.is_empty() {
-        req = req
-            .header("cf-access-client-id", &creds.cf_id)
-            .header("cf-access-client-secret", &creds.cf_secret);
-    }
+/// One entry of the Hub's model map, for everybody who asks the Hub.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MapWish {
+    pub from: String,
+    /// The model that answers in its place; `None` ends the entry.
+    pub to: Option<String>,
+    /// What the map said when the person decided. Another computer may have changed it since: the Hub compares.
+    pub was: Option<String>,
+}
 
-    let resp = req.send().await.map_err(|e| e.to_string())?;
-    let status = resp.status();
-    if !status.is_success() {
-        let body: serde_json::Value = resp.json().await.unwrap_or_default();
-        return Err(format!("err:switch_failed:{}:{}", status.as_u16(), body["error"].as_str().unwrap_or_default()));
-    }
-    Ok(())
+pub async fn change_model_map(cfg: &AppConfig, creds: &ResolvedCreds, wish: &MapWish) -> Result<(), String> {
+    ask_hub(cfg, creds, "/model-map", serde_json::json!(wish), "err:model_map").await
 }
 
 /// opencodex's pools of windows with a name of their own (`QUOTA_POOLS`), by the label of their 5-hour window.
@@ -678,16 +737,13 @@ fn headline(q: &AccountQuota) -> Option<f64> {
         .map(|p| p.clamp(0.0, 100.0))
 }
 
-/// From this share on, rounded, opencodex shows a quota in amber (`QUOTA_WARN_THRESHOLD` in its `QuotaBars.tsx`).
-#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
-pub const WARN_PERCENT: f64 = 80.0;
-
 impl HubSnapshot {
     /// A failed read keeps the last accounts and the time they were read, and says that it failed.
     pub fn or_last(mut self, last: Option<&HubSnapshot>) -> Self {
         if let (Some(_), Some(last)) = (&self.error, last) {
             self.providers = last.providers.clone();
             self.out = last.out.clone();
+            self.beside = last.beside.clone();
             self.fetched_at = last.fetched_at.clone();
         }
         self
@@ -782,7 +838,10 @@ mod account_tests {
 
     #[test]
     fn everything_the_reader_sends_reaches_the_window_but_the_account_ids() {
-        let (given, shown) = recorded();
+        let (given, mut shown) = recorded();
+        for accs in shown.values_mut() {
+            accs.sort_by_key(|a| a.ordinal);
+        }
         let mut found = Vec::new();
         lost(&given, &serde_json::to_value(shown).unwrap(), String::new(), &mut found);
         found.retain(|at| !(at.ends_with(".id") || at.ends_with(".hub.slotId")));
@@ -790,14 +849,66 @@ mod account_tests {
     }
 
     #[test]
+    fn what_the_reader_says_beside_the_accounts_reaches_the_window_unchanged() {
+        let document: serde_json::Value = serde_json::from_str(RECORDED).unwrap();
+        let raw: RawHubResponse = serde_json::from_value(document.clone()).unwrap();
+        let shown = serde_json::to_value(raw.beside).unwrap();
+        for field in ["models", "answered", "modelMap"] {
+            assert_eq!(shown[field], document[field], "{field}");
+        }
+        let without: RawHubResponse = serde_json::from_value(serde_json::json!({"providers": {}})).unwrap();
+        assert_eq!(serde_json::to_value(without.beside).unwrap(), serde_json::json!({}));
+    }
+
+    #[test]
     fn all_accounts_out_each_for_its_own_reason() {
         let claude = &recorded().1["anthropic"];
         let states: Vec<_> = claude.iter().map(|a| (a.flag, a.back_at)).collect();
-        assert_eq!(states, [(Flag::QuotaExhausted, Some(1_795_853_400_000)), (Flag::Paused, None), (Flag::Refused, None)]);
+        assert_eq!(states, [(Flag::Refused, None), (Flag::QuotaExhausted, Some(1_795_853_400_000)), (Flag::Paused, None)]);
         assert_eq!(all_out(claude), Some(Out { used_up: false, back_at: Some(1_795_853_400_000) }));
-        assert_eq!(all_out(&claude[..1]).map(|o| o.used_up), Some(true));
+        assert_eq!(all_out(&claude[1..2]).map(|o| o.used_up), Some(true));
         assert_eq!(all_out(&recorded().1["cursor"]), None);
         assert_eq!(all_out(&[]), None);
+    }
+
+    /// The accounts of a provider as they stand in the window: id and turn.
+    fn stand(provider: &str, accs: serde_json::Value) -> Vec<(String, Option<usize>)> {
+        let raw = HashMap::from([(provider.to_string(), serde_json::from_value(accs).unwrap())]);
+        let shown = normalize_accounts(raw, NOW).remove(provider).unwrap();
+        shown.into_iter().map(|a| (a.id_suffix, a.turn)).collect()
+    }
+
+    fn turns(expected: &[(&str, Option<usize>)]) -> Vec<(String, Option<usize>)> {
+        expected.iter().map(|(id, turn)| (id.to_string(), *turn)).collect()
+    }
+
+    #[test]
+    fn accounts_stand_in_the_order_in_which_the_hub_uses_them() {
+        let acc = |id: &str, more: serde_json::Value| {
+            let mut a = serde_json::json!({"id": id, "health": "Healthy"});
+            a.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            a
+        };
+        let used = |percent: i64| serde_json::json!({"quota": {"weeklyPercent": percent, "weeklyResetAt": NOW + 1000 - percent}});
+        // The list's own order says nothing: after the active one the ring of the ids goes on, and starts again.
+        let ring = serde_json::json!([acc("d", used(1)), acc("a", used(2)), acc("c", serde_json::json!({"active": true})), acc("b", used(3))]);
+        assert_eq!(stand("anthropic", ring.clone()), turns(&[("c", Some(1)), ("d", Some(2)), ("a", Some(3)), ("b", Some(4))]));
+        assert_eq!(stand("openai", ring), turns(&[("c", Some(1)), ("d", Some(2)), ("a", Some(3)), ("b", Some(4))]));
+        let codex = serde_json::json!([acc("a", used(50)), acc("b", used(10)), acc("c", serde_json::json!({"active": true}))]);
+        assert_eq!(stand("openai", codex), turns(&[("c", Some(1)), ("b", Some(2)), ("a", Some(3))]));
+        let first = serde_json::json!([acc("a", serde_json::json!({"active": true})), acc("b", serde_json::json!({"hub": {"priority": 5}}))]);
+        assert_eq!(stand("anthropic", first), turns(&[("b", Some(1)), ("a", Some(2))]));
+    }
+
+    #[test]
+    fn accounts_that_get_no_request_stand_last_the_first_to_return_first() {
+        let full = |id: &str, back: i64, active: bool| serde_json::json!({"id": id, "active": active, "health": "Rate limited", "quota": {"fiveHourPercent": 100, "fiveHourResetAt": NOW + back}});
+        let accs = serde_json::json!([
+            {"id": "a", "paused": true}, full("b", 9, true), {"id": "c", "needsReauth": true}, full("d", 5, false), {"id": "e", "health": "Healthy"},
+            {"id": "f", "health": "Healthy", "refused": {"model": "opus", "since": NOW}},
+        ]);
+        // The Hub goes on sending to an account that the provider refuses.
+        assert_eq!(stand("anthropic", accs), turns(&[("e", Some(1)), ("f", Some(2)), ("d", None), ("b", None), ("c", None), ("a", None)]));
     }
 
     #[test]
@@ -817,11 +928,13 @@ mod account_tests {
             auth_source: "manual".into(),
             providers: HashMap::from([("xai".to_string(), vec![quota(serde_json::json!({})); accounts])]),
             out: HashMap::new(),
+            beside: Beside { model_map: Some(at.into()), ..Beside::default() },
             error: error.map(str::to_string),
         };
         let good = snap("12:00", None, 2);
         let failed = snap("12:01", Some("err:http:502"), 0).or_last(Some(&good));
         assert_eq!((failed.fetched_at.as_str(), failed.providers["xai"].len()), ("12:00", 2));
+        assert_eq!(serde_json::to_value(&failed).unwrap()["modelMap"], "12:00");
         assert_eq!(failed.error.as_deref(), Some("err:http:502"));
         assert_eq!(snap("12:02", None, 1).or_last(Some(&failed)).providers["xai"].len(), 1);
     }
@@ -862,5 +975,74 @@ mod url_tests {
             hub_accounts_url("https://hub.example", true),
             "https://hub.example/v1/hub-accounts?refresh=1"
         );
+    }
+}
+
+#[cfg(test)]
+mod model_map_tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    /// A Hub that takes one request, answers it with `status` and `body`, and hands back what it was sent.
+    fn fake_hub(status: &'static str, body: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let served = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut sent = Vec::new();
+            let mut part = [0; 4096];
+            while !String::from_utf8_lossy(&sent).ends_with('}') {
+                let read = stream.read(&mut part).unwrap();
+                sent.extend_from_slice(&part[..read]);
+            }
+            write!(stream, "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
+            String::from_utf8(sent).unwrap()
+        });
+        (base, served)
+    }
+
+    fn ask(status: &'static str, body: &'static str, wish: MapWish) -> (Result<(), String>, String) {
+        let (hub_base, served) = fake_hub(status, body);
+        let cfg = AppConfig { hub_base, ..AppConfig::default() };
+        let creds = ResolvedCreds { read_key: "fixture".into(), cf_id: String::new(), cf_secret: String::new(), source: "manual".into() };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        (rt.block_on(change_model_map(&cfg, &creds, &wish)), served.join().unwrap())
+    }
+
+    fn wish(to: Option<&str>, was: Option<&str>) -> MapWish {
+        MapWish { from: "*".into(), to: to.map(str::to_string), was: was.map(str::to_string) }
+    }
+
+    #[test]
+    fn a_save_from_the_window_keeps_what_setup_wrote_meanwhile() {
+        let mut window = AppConfig { language: "ko".into(), client_base: "https://old.example".into(), ..Default::default() };
+        let file = AppConfig {
+            client_base: "https://hub.example".into(),
+            client_key_command: "/path/key".into(),
+            sops_file: "/path/file".into(),
+            sops_key_file: "/path/age".into(),
+            ..Default::default()
+        };
+        window.keep_setup_fields(file.clone());
+        let expected = AppConfig { language: "ko".into(), ..file };
+        assert_eq!(serde_json::to_value(window).unwrap(), serde_json::to_value(expected).unwrap());
+    }
+
+    #[test]
+    fn a_change_says_what_stood_there_so_that_the_hub_can_compare() {
+        let (done, sent) = ask("200 OK", r#"{"ok":true}"#, wish(Some("model-b"), None));
+        assert_eq!(done, Ok(()));
+        assert!(sent.starts_with("POST /v1/hub-accounts/model-map HTTP/1.1\r\n"), "{sent}");
+        assert!(sent.to_ascii_lowercase().contains("x-opencodex-hub-accounts-key: fixture\r\n"), "{sent}");
+        assert!(sent.ends_with(r#"{"from":"*","to":"model-b","was":null}"#), "{sent}");
+        assert!(ask("200 OK", "{}", wish(None, Some("model-b"))).1.ends_with(r#"{"from":"*","to":null,"was":"model-b"}"#));
+    }
+
+    #[test]
+    fn a_refusal_keeps_the_hubs_word_for_it() {
+        let refused = ask("409 Conflict", r#"{"error":"changed_elsewhere"}"#, wish(Some("model-b"), None)).0;
+        assert_eq!(refused, Err("err:model_map:409:changed_elsewhere".into()));
+        // A Hub without the call.
+        assert_eq!(ask("404 Not Found", "no", wish(None, None)).0, Err("err:model_map:404:".into()));
     }
 }

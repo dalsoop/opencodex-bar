@@ -1,3 +1,4 @@
+use crate::clients::{Client, Clients, Route, Wish};
 use crate::hub::{
     config_path, fetch_hub_snapshot, load_config, resolve_creds, save_config, switch_hub_account,
     AppConfig,
@@ -21,6 +22,10 @@ COMMANDS:
   setup [OPTIONS] [--json]       Configure Hub URL/credentials, test connection, and save (0600)
   switch --provider P --suffix S [--json]
                                  Switch active Hub account for provider P matching idSuffix S
+  clients [--json]               Show how Claude Code and Codex on this computer are connected
+  client --client <claude|codex> (--route <opencodex|own> | --model M | --undo) [--json]
+                                 Connect one to OpenCodex or to its own provider, set the model of its new
+                                 sessions, or take the last change back
   doctor [--json]                Run diagnostics (doctor/v1 JSON protocol)
   help                           Show this message
 
@@ -32,6 +37,8 @@ SETUP OPTIONS:
   --sops-file <PATH>             SOPS-encrypted credentials file, used when no Read Key is saved
   --sops-key-file <PATH>         age key file that decrypts it
   --pinned <p1,p2,...>           Comma-separated menu-bar provider IDs
+  --client-base <URL>            OpenCodex address for Claude Code on this computer
+  --client-key-command <CMD>     Command that prints Claude Code's OpenCodex key (a command, never the key)
   --lang <auto|en|ko>            UI language preference
   --interval <SEC>               Refresh interval in seconds (>= 15)
   --dry-run                      Validate & test without writing config.json
@@ -51,6 +58,8 @@ fn redacted_config(cfg: &AppConfig) -> Value {
         "hasCfAccess": !cfg.cf_access_client_id.trim().is_empty() && !cfg.cf_access_client_secret.trim().is_empty(),
         "sopsFile": cfg.sops_file,
         "sopsKeyFile": cfg.sops_key_file,
+        "clientBase": cfg.client_base,
+        "clientKeyCommand": cfg.client_key_command,
         "configPath": config_path().to_string_lossy(),
     })
 }
@@ -62,6 +71,31 @@ fn take_opt(args: &[String], idx: &mut usize) -> Result<String, i32> {
     }
     *idx += 1;
     Ok(args[*idx].clone())
+}
+
+/// The program and the change of a `client` command.
+fn client_wish(args: &[String]) -> Result<(Client, Wish), &'static str> {
+    let (mut client, mut wish) = (None, None);
+    let mut args = args.iter().map(String::as_str);
+    while let Some(arg) = args.next() {
+        match arg {
+            "--json" => {}
+            "--undo" => wish = Some(Wish::Undo),
+            "--client" => client = match args.next() {
+                Some("claude") => Some(Client::Claude),
+                Some("codex") => Some(Client::Codex),
+                _ => return Err("--client must be claude or codex"),
+            },
+            "--route" => wish = match args.next() {
+                Some("opencodex") => Some(Wish::Route(Route::Opencodex)),
+                Some("own") => Some(Wish::Route(Route::Own)),
+                _ => return Err("--route must be opencodex or own"),
+            },
+            "--model" => wish = Some(Wish::Model(args.next().ok_or("--model needs a model")?.to_string())),
+            _ => return Err("Unknown option for client"),
+        }
+    }
+    client.zip(wish).ok_or("client requires --client and one of --route, --model, --undo")
 }
 
 fn emit(val: &Value, json_mode: bool) {
@@ -115,8 +149,10 @@ pub fn maybe_run_cli() -> Option<i32> {
                 "commands": [
                     { "name": "capabilities", "flags": ["--json"], "mutating": false },
                     { "name": "status", "flags": ["--json"], "mutating": false },
-                    { "name": "setup", "flags": ["--hub", "--read-key", "--cf-id", "--cf-secret", "--pinned", "--lang", "--interval", "--dry-run", "--no-test", "--json"], "mutating": true },
+                    { "name": "setup", "flags": ["--hub", "--read-key", "--cf-id", "--cf-secret", "--sops-file", "--sops-key-file", "--client-base", "--client-key-command", "--pinned", "--lang", "--interval", "--dry-run", "--no-test", "--json"], "mutating": true },
                     { "name": "switch", "flags": ["--provider", "--suffix", "--json"], "mutating": true },
+                    { "name": "clients", "flags": ["--json"], "mutating": false },
+                    { "name": "client", "flags": ["--client", "--route", "--model", "--undo", "--json"], "mutating": true },
                     { "name": "doctor", "flags": ["--json"], "mutating": false }
                 ],
                 "protocols": {
@@ -196,6 +232,14 @@ pub fn maybe_run_cli() -> Option<i32> {
                     },
                     "--sops-key-file" => match take_opt(rest, &mut i) {
                         Ok(v) => cfg.sops_key_file = v.trim().to_string(),
+                        Err(code) => return Some(code),
+                    },
+                    "--client-base" => match take_opt(rest, &mut i) {
+                        Ok(v) => cfg.client_base = v.trim().to_string(),
+                        Err(code) => return Some(code),
+                    },
+                    "--client-key-command" => match take_opt(rest, &mut i) {
+                        Ok(v) => cfg.client_key_command = v.trim().to_string(),
                         Err(code) => return Some(code),
                     },
                     "--pinned" => match take_opt(rest, &mut i) {
@@ -340,6 +384,23 @@ pub fn maybe_run_cli() -> Option<i32> {
                     Some(EXIT_FAIL)
                 }
             }
+        }
+        "clients" => {
+            emit(&json!({ "clients": Clients::of(&load_config()).states() }), json_mode);
+            Some(EXIT_OK)
+        }
+        "client" => {
+            let (client, wish) = match client_wish(rest) {
+                Ok(asked) => asked,
+                Err(usage) => {
+                    eprintln!("{usage}");
+                    return Some(EXIT_USAGE);
+                }
+            };
+            let clients = Clients::of(&load_config());
+            let done = clients.apply(client, wish);
+            emit(&json!({ "ok": done.is_ok(), "error": done.as_ref().err(), "clients": clients.states() }), json_mode);
+            Some(if done.is_ok() { EXIT_OK } else { EXIT_FAIL })
         }
         "doctor" => {
             let mut findings = Vec::new();
