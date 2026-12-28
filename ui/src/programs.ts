@@ -1,66 +1,33 @@
-import {
-  ALL_CLAUDE,
-  PROGRAMS,
-  answering,
-  blocked,
-  isOff,
-  lastAnswer,
-  mapChange,
-  modelName,
-  modelsFor,
-  replaceable,
-  shorterWindow,
-  whyNotEverywhere,
-  whyNotHere,
-  type Way,
-} from "./connection";
+import { PROGRAMS, answering, blocked, lastAnswer, type Way } from "./connection";
 import { byId, el, providerIcon, redraw } from "./dom";
-import { getLocale, t, translateBackendError } from "./i18n";
+import { t } from "./i18n";
+import { askActs, box, button, forgetProblem, oneLine, problemBox, run, undoMap, type Host } from "./parts";
 import { clock, displayName, getProviderDef } from "./providers";
 import { figure } from "./state";
-import { changeClient, changeModelMap, clientStates } from "./tauri";
+import { changeClient, clientStates } from "./tauri";
 import { withTip } from "./tip";
-import type { ClientId, ClientState, HubAccount, HubModel, HubSnapshot, MapWish, ProviderId, Route } from "./types";
-
-/** What the program tab needs of the rest of the window. */
-export interface Host {
-  snapshot(): HubSnapshot | null;
-  setSnapshot(snapshot: HubSnapshot): void;
-  redraw(): void;
-  showPrograms(): void;
-  showAccounts(provider: ProviderId): void;
-  showCoupons(): void;
-  openAccountsPage(provider: ProviderId): void;
-  switchAccount(provider: ProviderId, account: HubAccount, name: string): Promise<void>;
-}
-
-/** The question that is open: a new connection, or a model and for whom it shall answer. */
-type Ask =
-  | { kind: "route"; to: Route }
-  | { kind: "model"; model: HubModel; where: "all" | "here"; from: string };
+import type { ClientId, ClientState, ClientWish, HubSnapshot, Route } from "./types";
 
 let states: ClientState[] = [];
 let shown: ClientId = "claude";
-let ask: Ask | null = null;
-let busy = false;
-let problem = "";
+/** The connection that is asked about. */
+let ask: Route | null = null;
 
 const program = (state: ClientState): string => PROGRAMS[state.client].name;
 const current = (): ClientState | undefined => states.find((s) => s.client === shown);
 
-/** A phone has neither program: then there is no tab for them. */
-export const hasPrograms = (): boolean => states.length > 0;
+/** The programs of this computer. A phone has none: then there is no tab for them. */
+export const programs = (): readonly ClientState[] => states;
 
 /** Reads the settings files again: the programs and other tools write them too. */
 export async function readPrograms(): Promise<void> {
   states = await clientStates().catch(() => states);
 }
 
-/** What the tab says beside its name: that a program gets no answer, or that another model answers for Claude. */
+/** What the tab says beside its name: that a program gets no answer. */
 export function programsMark(snap: HubSnapshot | null): HTMLElement | null {
   const mark = states.map((s) => blocked(s, snap)?.mark).find(Boolean);
-  if (mark) return el("span", "mark", mark);
-  return mapChange(snap) ? el("span", "mark", t("mark.changed")) : null;
+  return mark ? el("span", "mark", mark) : null;
 }
 
 /** Asks whether the program that opencodex leaves without an answer shall go back to its own sign-in. */
@@ -69,101 +36,35 @@ export function askOwn(host: Host): HTMLElement | null {
   return state ? button("way", t("prog.toOwn"), "to-own", () => {
     host.showPrograms();
     shown = state.client;
-    open(host, { kind: "route", to: "own" });
+    open(host, "own");
   }) : null;
 }
 
 /** Forgets the open question when the tab is left. */
 export function leavePrograms(): void {
   ask = null;
-  problem = "";
 }
 
-async function run(host: Host, change: () => Promise<void>): Promise<void> {
-  if (busy) return;
-  busy = true;
-  problem = "";
-  host.redraw();
-  try {
-    await change();
+/** Changes the settings of one program here, or takes the last change back. */
+export async function changeProgram(host: Host, client: ClientId, wish: ClientWish): Promise<boolean> {
+  return run(host, async () => {
+    states = await changeClient(client, wish);
     ask = null;
-  } catch (e) {
-    problem = translateBackendError(e);
-    await readPrograms();
-  }
-  busy = false;
-  host.redraw();
-}
-
-const changeMap = (host: Host, wish: MapWish): Promise<void> => changeModelMap(wish).then(host.setSnapshot);
-
-function undoMap(host: Host): Promise<void> {
-  const change = mapChange(host.snapshot());
-  return run(host, async () => {
-    if (change) await changeMap(host, { from: change.from, to: null, was: change.to });
   });
 }
 
-const undoHere = (host: Host, state: ClientState): Promise<void> =>
-  run(host, async () => {
-    states = await changeClient(state.client, "undo");
-  });
-
-function confirmed(host: Host, state: ClientState, asked: Ask): Promise<void> {
-  return run(host, async () => {
-    if (asked.kind === "model" && asked.where === "all") {
-      await changeMap(host, { from: asked.from, to: asked.model.id, was: null });
-    } else {
-      states = await changeClient(state.client, asked.kind === "route" ? { route: asked.to } : { model: asked.model.id });
-    }
-  });
-}
-
-function open(host: Host, next: Ask | null): void {
+function open(host: Host, next: Route | null): void {
   ask = next;
-  problem = "";
+  forgetProblem();
   host.redraw();
   // A question that opened below the fold comes into view.
   document.querySelector("#view-programs .ask")?.scrollIntoView({ block: "nearest" });
 }
 
-function askModel(host: Host, state: ClientState, model: HubModel): void {
-  const snap = host.snapshot();
-  // A program that does not ask the Hub is not reached by a change there: then this computer is what is meant.
-  const hereOnly = state.client !== "claude" || Boolean(whyNotEverywhere(snap, model)) || (state.route !== "opencodex" && !whyNotHere(state, model));
-  open(host, { kind: "model", model, where: hereOnly ? "here" : "all", from: replaceable(snap, model, state.model)[0]?.id ?? "" });
-}
-
-/* ── parts ── */
-
-/** A button that keeps the keyboard's place when the pane is drawn again. */
-function button(className: string, label: string, key: string, act: () => void): HTMLButtonElement {
-  const node = el("button", className, label);
-  node.type = "button";
-  node.dataset.key = key;
-  node.disabled = busy;
-  node.onclick = act;
-  return node;
-}
-
-function box(className: string, ...parts: (HTMLElement | null)[]): HTMLElement {
-  const node = el("div", className);
-  node.append(...parts.filter((part) => part !== null));
-  return node;
-}
-
-/** One line that says the rest on the pointer or the keyboard, and what can be pressed beside it. */
-function oneLine(className: string, key: string, text: string, more: string[], ...acts: (HTMLElement | null)[]): HTMLElement {
-  const line = button("line ell", text, key, () => {});
-  const node = box(className, line, ...acts);
-  withTip(node, line, key, el("b", "", text), ...more.filter(Boolean).map((part) => el("p", "note", part)));
-  return node;
-}
-
 function follow(host: Host, way: Way): void {
   switch (way.kind) {
     case "route":
-      return open(host, { kind: "route", to: "own" });
+      return open(host, "own");
     case "undoMap":
       return void undoMap(host);
     case "coupons":
@@ -184,24 +85,10 @@ function blockBox(host: Host, state: ClientState): HTMLElement | null {
   return node;
 }
 
-/** The change of the Hub's model map in force: it reaches every computer, so every computer shows it with its way back. */
-function mapBox(host: Host): HTMLElement | null {
-  const snap = host.snapshot();
-  const change = mapChange(snap);
-  if (!change) return null;
-  const models = modelsFor(snap, "claude");
-  const nameOf = (id: string): string => modelName(models.find((m) => m.id === id) ?? { id, provider: "" });
-  const what = change.from === ALL_CLAUDE ? t("map.all", { to: nameOf(change.to) }) : t("map.one", { from: nameOf(change.from), to: nameOf(change.to) });
-  const more = [t("map.reach", { time: clock(change.at) }), change.kept?.length ? t("map.kept", { models: change.kept.map(nameOf).join(", ") }) : ""];
-  return oneLine("done", "map", what, more, button("btn", t("action.undo"), "undo-map", () => void undoMap(host)));
-}
-
-function doneBox(host: Host, state: ClientState): HTMLElement | null {
-  if (state.changedElsewhere) return el("p", "note pad", t("prog.changedElsewhere"));
-  if (!state.last) return null;
-  const { route, model, at } = state.last;
-  const what = route ? t(route === "own" ? "done.own" : "done.opencodex") : t("done.model", { model: model ?? "" });
-  return oneLine("done", "done", what, [t("done.here", { time: clock(at) })], button("btn", t("action.undo"), "undo", () => void undoHere(host, state)));
+/** The last change of a program here, while it is in force, with its way back. */
+export function doneBox(host: Host, state: ClientState, at: number, what: string): HTMLElement {
+  const undo = button("btn", t("action.undo"), `undo-${state.client}`, () => void changeProgram(host, state.client, "undo"));
+  return oneLine("done", `done-${state.client}`, what, [t("done.here", { time: clock(at) })], undo);
 }
 
 function routeSwitch(host: Host, state: ClientState): HTMLElement {
@@ -211,7 +98,7 @@ function routeSwitch(host: Host, state: ClientState): HTMLElement {
   for (const to of ["opencodex", "own"] as const) {
     const on = state.route === to;
     const choice = button(on ? "on" : "", t(`route.${to}`), `route-${to}`, () => {
-      if (!on) open(host, { kind: "route", to });
+      if (!on) open(host, to);
     });
     choice.setAttribute("aria-pressed", String(on));
     if (to === "opencodex" && !state.canOpencodex) {
@@ -272,104 +159,17 @@ function factsCard(state: ClientState, snap: HubSnapshot | null): HTMLElement {
   return box("fcard", facts([asked, [t("fact.active", { name: getProviderDef(provider).name }), displayName(active), el("span", "s", figure(active, provider))]]));
 }
 
-function actions(host: Host, state: ClientState, asked: Ask, label: string): HTMLElement {
-  return box(
-    "acts end",
-    button("btn", t("action.cancel"), "cancel", () => open(host, null)),
-    button("btn main", busy ? t("prog.changing") : label, "yes", () => void confirmed(host, state, asked))
-  );
-}
-
 /** The question before a new connection, with what stops working or needs a person then. */
-function askRoute(host: Host, state: ClientState, asked: Extract<Ask, { kind: "route" }>): HTMLElement {
-  const own = asked.to === "own";
+function askRoute(host: Host, state: ClientState, to: Route): HTMLElement {
+  const own = to === "own";
   const { client } = state;
   const needs = [
     client === "codex" ? "ask.reopen" : own ? "ask.otherModels" : "",
     !own || state.signedIn ? "" : state.signedIn === false ? `ask.noSignIn.${client}` : "ask.unknownSignIn",
   ].filter(Boolean);
+  const acts = askActs(t(own ? "prog.toOwn" : "prog.toOpencodex"), () => open(host, null), () => void changeProgram(host, client, { route: to }));
   const title = t(own ? "ask.own" : "ask.opencodex", { program: program(state) });
-  return box("ask", el("h2", "", title), ...needs.map((key) => el("p", "note", t(key))), actions(host, state, asked, t(own ? "prog.toOwn" : "prog.toOpencodex")));
-}
-
-function choice(host: Host, on: boolean, title: string, text: string, why: string, key: string, pick: () => void): HTMLElement {
-  const node = button(on ? "pick on" : "pick", "", key, () => {
-    pick();
-    host.redraw();
-  });
-  node.setAttribute("role", "radio");
-  node.setAttribute("aria-checked", String(on));
-  node.disabled ||= Boolean(why);
-  const more = why || text;
-  node.append(el("span", "rad"), box("pick-text", el("b", "", title), more ? el("small", "", more) : null));
-  return node;
-}
-
-function askWhere(host: Host, state: ClientState, asked: Extract<Ask, { kind: "model" }>): HTMLElement {
-  const snap = host.snapshot();
-  const { model } = asked;
-  const notHere = whyNotHere(state, model);
-  const parts: (HTMLElement | null)[] = [];
-  let possible = !notHere;
-  if (state.client === "claude") {
-    const notAll = whyNotEverywhere(snap, model);
-    possible = asked.where === "all" ? !notAll : !notHere;
-    parts.push(
-      choice(host, asked.where === "all", t("pick.all"), state.route === "opencodex" ? "" : t("pick.allButHere"), notAll, "all", () => (asked.where = "all")),
-      choice(host, asked.where === "here", t("pick.here"), "", notHere, "here", () => (asked.where = "here"))
-    );
-    if (asked.where === "all" && !notAll) {
-      const select = el("select", "input");
-      select.dataset.key = "from";
-      for (const m of replaceable(snap, model, state.model)) select.append(new Option(modelName(m), m.id, false, m.id === asked.from));
-      if (model.provider !== "anthropic") select.append(new Option(t("pick.everyClaude"), ALL_CLAUDE, false, asked.from === ALL_CLAUDE));
-      select.onchange = () => {
-        asked.from = select.value;
-        host.redraw();
-      };
-      const label = el("label", "from");
-      label.append(el("span", "", t("pick.from")), select);
-      parts.splice(1, 0, label);
-    }
-    if (asked.where === "all" && !notAll) parts.push(el("p", "note", t("pick.running")));
-    const most = asked.where === "all" && !notAll ? shorterWindow(snap, asked.from, model) : null;
-    if (most) {
-      const size = new Intl.NumberFormat(getLocale(), { notation: "compact" }).format(most);
-      parts.push(el("p", "note", t("pick.window", { size })));
-    }
-  } else {
-    parts.push(el("p", "note", notHere || t("ask.reopen")));
-  }
-  const act = actions(host, state, asked, t("prog.change"));
-  if (!possible) act.querySelector<HTMLButtonElement>(".main")!.disabled = true;
-  return box("ask", el("h2", "", t("ask.model", { model: modelName(model) })), ...parts, act);
-}
-
-function modelList(host: Host, state: ClientState): HTMLElement[] {
-  const snap = host.snapshot();
-  const models = modelsFor(snap, state.client);
-  const head = box("head", el("h2", "", t("prog.models")));
-  if (!models.length) return [head, el("p", "note pad", t(isOff(snap) ? "pick.off" : !snap || snap.error ? "pws.accountsLoading" : "prog.noModels"))];
-  const now = state.route === "other" ? undefined : answering(state, snap).model;
-  const list = el("div", "models");
-  for (const provider of new Set(models.map((m) => m.provider))) {
-    const accounts = snap?.providers?.[provider] ?? [];
-    const active = accounts.find((a) => a.active);
-    const out = snap?.out?.[provider];
-    const side = el("span", "s", out ? t(out.usedUp ? "block.usedUpShort" : "block.noneShort") : active ? figure(active, provider) : "");
-    list.append(box("mg", providerIcon(provider, !out), el("span", "", getProviderDef(provider).name), side));
-    for (const model of models.filter((m) => m.provider === provider)) {
-      const on = model.id === now?.id;
-      const row = button(on ? "mr on" : "mr", "", `model-${model.id}`, () => askModel(host, state, model));
-      row.append(el("span", "n ell", modelName(model)));
-      if (on) row.append(el("span", "badge", t("prog.now")));
-      row.disabled ||= Boolean(out) || on;
-      if (on) row.setAttribute("aria-current", "true");
-      list.append(row);
-      if (ask?.kind === "model" && ask.model.id === model.id) list.append(askWhere(host, state, ask));
-    }
-  }
-  return [head, list];
+  return box("ask", el("h2", "", title), ...needs.map((key) => el("p", "note", t(key))), acts);
 }
 
 /** The programs of this computer in the place of the providers. */
@@ -404,27 +204,26 @@ function drawPrograms(host: Host, root: HTMLElement): void {
   if (!state) return;
   const { provider } = PROGRAMS[state.client];
   root.append(box("idrow", providerIcon(provider), el("span", "id-name ell", program(state))));
-  if (problem) {
-    const said = box("notice", el("span", "", problem));
-    said.setAttribute("role", "alert");
-    root.append(said);
-  }
-  if (state.client === "claude") root.append(...[mapBox(host)].filter((part) => part !== null));
+  const said = problemBox();
+  if (said) root.append(said);
   if (state.trouble) {
     root.append(el("p", "note pad", t(`prog.trouble.${state.trouble}`, { program: program(state) })));
     return;
   }
   const accounts = answering(state, host.snapshot()).provider;
+  const { last } = state;
   const parts = [
-    doneBox(host, state),
+    state.changedElsewhere ? el("p", "note pad", t("prog.changedElsewhere")) : null,
+    last?.route ? doneBox(host, state, last.at, t(last.route === "own" ? "done.own" : "done.opencodex")) : null,
     blockBox(host, state),
     routeSwitch(host, state),
-    ask?.kind === "route" ? askRoute(host, state, ask) : null,
+    ask ? askRoute(host, state, ask) : null,
     factsCard(state, host.snapshot()),
-    state.route === "opencodex"
-      ? box("under", button("way", t("prog.accounts", { name: getProviderDef(accounts).name }), "accounts", () => host.showAccounts(accounts)))
-      : null,
-    ...modelList(host, state),
+    box(
+      "under",
+      state.route === "opencodex" ? button("way", t("prog.accounts", { name: getProviderDef(accounts).name }), "accounts", () => host.showAccounts(accounts)) : null,
+      button("way", t("prog.models"), "models", () => host.showModels())
+    ),
   ];
   root.append(...parts.filter((part) => part !== null));
 }

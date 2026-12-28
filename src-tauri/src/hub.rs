@@ -530,6 +530,9 @@ struct RawHubResponse {
 /// Longer than the Hub gives a provider that does not answer: the accounts must show then too.
 const HUB_TIMEOUT: Duration = Duration::from_secs(25);
 
+/// The Hub writes its model lists anew after a switch, and its reader waits a minute for that.
+const SWITCH_TIMEOUT: Duration = Duration::from_secs(90);
+
 /// Address of the accounts read. `force` asks the Hub to read the providers again instead of
 /// answering from what it holds; only a person's refresh sends it, never the poll.
 fn hub_accounts_url(hub_base: &str, force: bool) -> String {
@@ -559,7 +562,7 @@ fn hub_request(creds: &ResolvedCreds, method: reqwest::Method, url: &str) -> Res
     Ok(req)
 }
 
-async fn read_hub(url: &str, creds: &ResolvedCreds) -> Result<RawHubResponse, String> {
+async fn read_hub<T: serde::de::DeserializeOwned>(url: &str, creds: &ResolvedCreds) -> Result<T, String> {
     let req = hub_request(creds, reqwest::Method::GET, url)?;
     let resp = req.send().await.map_err(|e| format!("err:connect:{}", e))?;
     if !resp.status().is_success() {
@@ -588,7 +591,7 @@ pub async fn fetch_hub_snapshot(
         return snap;
     };
     snap.auth_source = creds.source.clone();
-    match read_hub(&hub_accounts_url(&cfg.hub_base, force), &creds).await {
+    match read_hub::<RawHubResponse>(&hub_accounts_url(&cfg.hub_base, force), &creds).await {
         Ok(read) => {
             snap.providers = normalize_accounts(read.providers, chrono::Utc::now().timestamp_millis());
             snap.out = snap.providers.iter().filter_map(|(id, accs)| Some((id.clone(), all_out(accs)?))).collect();
@@ -639,6 +642,28 @@ pub struct MapWish {
 
 pub async fn change_model_map(cfg: &AppConfig, creds: &ResolvedCreds, wish: &MapWish) -> Result<(), String> {
     ask_hub(cfg, creds, "/model-map", serde_json::json!(wish), "err:model_map").await
+}
+
+fn model_list_url(cfg: &AppConfig) -> String {
+    format!("{}/model-list", hub_accounts_url(&cfg.hub_base, false))
+}
+
+/// Every model of the Hub with its switch, as the Hub's reader gives it.
+pub async fn read_model_list(cfg: &AppConfig, creds: &ResolvedCreds) -> Result<serde_json::Value, String> {
+    read_hub(&model_list_url(cfg), creds).await
+}
+
+/// Sends the switches that a person pressed, or `undo` as the Hub gave it. The answer is the list as it stands then; with
+/// an `error` in it when only a part went through.
+pub async fn change_model_list(cfg: &AppConfig, creds: &ResolvedCreds, wish: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let req = hub_request(creds, reqwest::Method::POST, &model_list_url(cfg))?.timeout(SWITCH_TIMEOUT).json(wish);
+    let resp = req.send().await.map_err(|e| format!("err:connect:{e}"))?;
+    let status = resp.status();
+    let body: serde_json::Value = resp.json().await.unwrap_or_default();
+    if body["models"].is_array() {
+        return Ok(body);
+    }
+    Err(format!("err:model_list:{}:{}", status.as_u16(), body["error"].as_str().unwrap_or_default()))
 }
 
 /// opencodex's pools of windows with a name of their own (`QUOTA_POOLS`), by the label of their 5-hour window.
@@ -1093,6 +1118,35 @@ mod model_map_tests {
         let creds = ResolvedCreds { read_key: "fixture".into(), cf_id: String::new(), cf_secret: String::new(), source: "manual".into() };
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         (rt.block_on(change_model_map(&cfg, &creds, &wish)), served.join().unwrap())
+    }
+
+    /// What the change of a switch gives back, and what was sent for it.
+    fn switch(status: &'static str, body: &'static str, wish: serde_json::Value) -> (Result<serde_json::Value, String>, String) {
+        let (hub_base, served) = fake_hub(status, body);
+        let cfg = AppConfig { hub_base, ..AppConfig::default() };
+        let creds = ResolvedCreds { read_key: "fixture".into(), cf_id: String::new(), cf_secret: String::new(), source: "manual".into() };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        (rt.block_on(change_model_list(&cfg, &creds, &wish)), served.join().unwrap())
+    }
+
+    #[test]
+    fn a_switch_goes_out_as_it_was_pressed_and_comes_back_as_the_hub_holds_it() {
+        let wish = serde_json::json!({ "changes": [{ "id": "model-b", "on": false, "provider": "toy" }] });
+        let (done, sent) = switch("200 OK", r#"{"ok":true,"models":[],"undo":[{"any":"thing"}]}"#, wish.clone());
+        assert!(sent.starts_with("POST /v1/hub-accounts/model-list HTTP/1.1\r\n"), "{sent}");
+        assert_eq!(serde_json::from_str::<serde_json::Value>(sent.split("\r\n\r\n").nth(1).unwrap()).unwrap(), wish);
+        // The way back goes to the window as the Hub gave it.
+        assert_eq!(done.unwrap()["undo"], serde_json::json!([{ "any": "thing" }]));
+    }
+
+    #[test]
+    fn a_change_that_went_through_in_part_shows_the_list_and_a_refusal_keeps_its_word() {
+        let wish = serde_json::json!({ "changes": [] });
+        let part = switch("409 Conflict", r#"{"error":"partly","models":[],"undo":[1]}"#, wish.clone()).0.unwrap();
+        assert_eq!((part["error"].as_str(), &part["undo"]), (Some("partly"), &serde_json::json!([1])));
+        let refused = switch("404 Not Found", r#"{"error":"model_not_listed"}"#, wish.clone()).0;
+        assert_eq!(refused, Err("err:model_list:404:model_not_listed".into()));
+        assert_eq!(switch("502 Bad Gateway", "no", wish).0, Err("err:model_list:502:".into()));
     }
 
     fn wish(to: Option<&str>, was: Option<&str>) -> MapWish {

@@ -67,5 +67,15 @@
   "accountPause.reason.permissionDenied": "Account permission denied",
   "accountPause.reason.subscriptionInactive": "Subscription inactive",
   "accountPause.reason.subscriptionExpired": "Subscription expired",
-  "accountPause.reason.planDowngraded": "Plan downgraded"
+  "accountPause.reason.planDowngraded": "Plan downgraded",
+  "models.allOn": "All on",
+  "models.allOff": "All off",
+  "models.search": "Search models…",
+  "models.loading": "Loading…",
+  "models.newPolicyGlobal": "New models start disabled",
+  "models.tab.combos": "Combos",
+  "usage.range.all": "All",
+  "anthropicPool.on": "On",
+  "anthropicPool.off": "Off",
+  "dash.modelsNoResults": "No models match your search."
 }

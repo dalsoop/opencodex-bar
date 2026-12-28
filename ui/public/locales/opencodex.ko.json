@@ -67,5 +67,15 @@
   "accountPause.reason.permissionDenied": "계정 권한 거부",
   "accountPause.reason.subscriptionInactive": "구독 비활성",
   "accountPause.reason.subscriptionExpired": "구독 만료",
-  "accountPause.reason.planDowngraded": "요금제 하향 변경"
+  "accountPause.reason.planDowngraded": "요금제 하향 변경",
+  "models.allOn": "모두 켜기",
+  "models.allOff": "모두 끄기",
+  "models.search": "모델 검색…",
+  "models.loading": "불러오는 중…",
+  "models.newPolicyGlobal": "새 모델을 비활성화 상태로 추가",
+  "models.tab.combos": "콤보",
+  "usage.range.all": "전체",
+  "anthropicPool.on": "켜짐",
+  "anthropicPool.off": "꺼짐",
+  "dash.modelsNoResults": "검색과 일치하는 모델이 없습니다."
 }

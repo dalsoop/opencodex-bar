@@ -172,6 +172,39 @@ export interface MapWish {
   was: string | null;
 }
 
+/** A model as opencodex's own page lists it. Switched off, it is missing from the lists that programs choose from. */
+export interface ListedModel {
+  provider: ProviderId;
+  id: string;
+  name?: string | null;
+  on: boolean;
+  /** Who asked for it in the last days; null when nobody did, absent when that could not be read. */
+  used?: { requests: number; by: { name: string | null; requests: number }[] } | null;
+  /** The settings of the Hub that name it, such as "combo:fast". */
+  in?: string[] | null;
+}
+
+export interface ModelList {
+  models: ListedModel[];
+  /** What the Hub does with a model that a provider adds: "off" lists it switched off. */
+  newModels?: "on" | "off" | "admit" | null;
+}
+
+export interface ModelSwitch {
+  provider: ProviderId;
+  id: string;
+  on: boolean;
+}
+
+/** `undo` goes back as the Hub gave it. */
+export type ModelListWish = { changes: ModelSwitch[] } | { undo: unknown } | { newModels: "on" | "off" };
+
+export interface ModelListAnswer extends ModelList {
+  undo?: unknown;
+  /** Not everything went through; the list says what did. */
+  error?: string;
+}
+
 export type Route = "opencodex" | "own" | "other";
 
 /** How one program of this computer is connected, by its own settings file. */

@@ -453,6 +453,25 @@ async fn change_model_map(app: AppHandle, state: State<'_, AppState>, wish: MapW
 }
 
 #[tauri::command]
+async fn model_list(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let (cfg, creds) = hub_access(&state).await?;
+    hub::read_model_list(&cfg, &creds).await
+}
+
+/// Switches models on or off in the lists that programs pick from, for everybody who asks the Hub.
+#[tauri::command]
+async fn change_model_list(app: AppHandle, state: State<'_, AppState>, wish: serde_json::Value) -> Result<serde_json::Value, String> {
+    let (cfg, creds) = hub_access(&state).await?;
+    let changed = hub::change_model_list(&cfg, &creds, &wish).await;
+    // The snapshot names the models that each program can pick.
+    state.lock().await.outdate_running();
+    tauri::async_runtime::spawn(async move {
+        refresh_inner(&app, &app.state::<AppState>(), false, Duration::ZERO).await;
+    });
+    changed
+}
+
+#[tauri::command]
 async fn update_config(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -807,6 +826,8 @@ pub fn run() {
             client_states,
             change_client,
             change_model_map,
+            model_list,
+            change_model_list,
             subscription_ends,
             change_subscription_end,
         ]);
