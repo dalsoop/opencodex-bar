@@ -88,6 +88,7 @@ export function translateBackendError(raw: unknown): string {
     const key = `error.client.${reason}`;
     return t(key) === key ? t("error.client.not_written") : t(key);
   }
+  if (s.startsWith("err:ends:")) return t(`error.ends.${s.slice("err:ends:".length)}`);
   if (s.startsWith("err:model_map:")) {
     const [status, reason] = s.slice("err:model_map:".length).split(":");
     const key = `error.map.${reason}`;

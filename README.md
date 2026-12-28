@@ -28,12 +28,12 @@
 
 ## Three tabs
 
-- **Accounts**: one line per account, in the order in which OpenCodex uses them: the one in use, the next ones, then those that come back later, the paused ones last. Point at a line, or go to it with the keyboard, for every quota, its reset and the reason of a block.
-- **Programs**: whether Claude Code and Codex on this computer go through OpenCodex or straight to their own provider, and which model answers. When an account is refused, all accounts are used up or OpenCodex is down, the tab says so and offers the way on. Every change asks first and can be undone.
-- **Coupons**: the usage resets of all accounts, the one that expires first at the top.
+- **Accounts**: one line per account, in the order in which OpenCodex uses them: the one in use, the next ones, then those that come back later, the paused ones last. Point at a line, or go to it with the keyboard, for every quota, its reset and the reason of a block. Click it to enter or change the day on which the subscription ends, and to open the provider's page of that subscription. The day is kept on this computer only.
+- **Programs**: whether Claude Code and Codex on this computer go through OpenCodex or straight to their own provider, and which model answers. When an account is refused, all accounts are used up or OpenCodex is down, the tab says so. Every change asks first and can be undone.
+- **Coupons**: the usage resets of all accounts, the one that expires first at the top, and below them the subscription ends you entered, the soonest first.
 
 <p align="center">
-  <img src='docs/screenshots/popover-programs.png' alt='The Programs tab with all Claude accounts used up: it offers to go on with another model' width='560' />
+  <img src='docs/screenshots/popover-programs.png' alt='The Programs tab with all Claude accounts used up: what is blocked, the first reset and the models to choose from' width='560' />
 </p>
 
 Switching a program changes only the few keys of its own settings file that decide the connection and the model. Everything else in the file stays as it is, byte for byte, and no key is shown or copied.
@@ -147,9 +147,9 @@ Settings are saved to `opencodex-bar/config.json` in your user config directory,
 <details>
 <summary><b>Hub API</b></summary>
 
-The app calls three endpoints, all with the Read Key in the `x-opencodex-hub-accounts-key` header.
+The app calls three endpoints, all with the Read Key in the `x-opencodex-hub-accounts-key` header, and after a reading that failed OpenCodex's own `GET /healthz`, without a key.
 
-- `GET /v1/hub-accounts` returns `{ "schemaVersion": 1, "providers": { ... } }`. The refresh button and **Refresh quotas** in the menu add `?refresh=1`, asking the Hub to read the providers again rather than answer from what it holds; the regular poll never does. A Hub that ignores the parameter still works.
+- `GET /v1/hub-accounts` returns `{ "schemaVersion": 1, "providers": { ... } }`. The refresh button and **Refresh quotas** in the menu add `?refresh=1`, asking the Hub to read the providers again rather than answer from what it holds; the regular poll never does. A Hub that ignores the parameter still works. An optional `readAt` (milliseconds) is the time of the values; a document that still comes after 45 seconds counts as no new answer. Without it the app takes its own clock.
 - `POST /v1/hub-accounts/switch` takes `{ "provider": "...", "idSuffix": "...." }`.
 - `POST /v1/hub-accounts/model-map` lets another model answer for every computer that asks the Hub. It takes `{ "from": "<model>" | "*", "to": "<model>" | null, "was": "<model>" | null }`: `*` is every Claude model, `null` in `to` ends the change, and `was` is what the app showed, so that two computers do not overwrite each other. The app offers this only to a Hub whose answer has `modelMap.bar`.
 
@@ -173,6 +173,8 @@ Beside `providers` the answer can have three more fields, all optional:
 Without `tickets` the app reads `quota.resetCredits` and `quota.resetCreditExpiries` (milliseconds since the epoch). The app never spends a ticket and never resumes or pauses an account: the links beside them open that provider's accounts in the Hub dashboard (`/#providers?provider=<id>&tab=accounts`), in a window of the app itself (the system browser on mobile). That window keeps its own web storage, so a dashboard sign-in there lasts across openings and restarts.
 
 After a switch the app reads the accounts back and says so only when the Hub has taken it. When every account of a provider is out, the popover says so with the time of the first reset, and so does the menu bar for a pinned provider.
+
+When a reading fails (no connection, a timeout, a 5xx), the last values stay and the time at the lower edge tells their age. The app tries again after 5, 10 and 20 seconds, then every 30. After three minutes without an answer one line names the time of the last one. That OpenCodex is not running is said only when `/healthz` shows it for a minute: a refused connection, or a 502, 503 or 504 from the server in front of it. It is asked at the address the programs of the computer use. A pressed refresh goes on trying for 20 seconds. A switch or another change is never sent a second time.
 
 </details>
 

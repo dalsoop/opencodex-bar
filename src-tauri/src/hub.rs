@@ -1,4 +1,6 @@
+use crate::gap::Trouble;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -113,6 +115,10 @@ pub struct HubAccount {
     pub id: String,
     #[serde(default)]
     pub id_suffix: String,
+    /// The name under which this app keeps what it knows about the account itself. It is made of the Hub's id, which
+    /// for a provider with a sign-in comes from the provider's own account: the same after a new sign-in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub own_id: String,
     pub label: Option<String>,
     pub email: Option<String>,
     pub plan: Option<String>,
@@ -180,7 +186,7 @@ pub enum Flag {
     Stale,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HubSnapshot {
     pub fetched_at: String,
@@ -191,7 +197,14 @@ pub struct HubSnapshot {
     pub out: HashMap<String, Out>,
     #[serde(flatten)]
     pub beside: Beside,
+    /// Why this reading failed; what stands above is then that of the last one.
     pub error: Option<String>,
+    /// What to say about that. Not every failed reading is worth a word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trouble: Option<Trouble>,
+    /// The Hub's own time of what it said. The same one twice is the same document, handed on while OpenCodex was away.
+    #[serde(skip)]
+    pub read_at: Option<i64>,
 }
 
 /// What the Hub says beside the accounts. It goes on to the window as it is; a Hub that does not say it leaves it out.
@@ -433,6 +446,13 @@ pub fn resolve_creds(cfg: &AppConfig) -> Option<ResolvedCreds> {
     try_sops_creds(cfg)
 }
 
+fn own_id(provider: &str, id: &str) -> String {
+    if id.is_empty() {
+        return String::new();
+    }
+    Sha256::digest(format!("{provider}\0{id}")).iter().take(12).map(|byte| format!("{byte:02x}")).collect()
+}
+
 fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>, now_ms: i64) -> HashMap<String, Vec<HubAccount>> {
     for (provider, accs) in raw.iter_mut() {
         for (i, a) in accs.iter_mut().enumerate() {
@@ -449,6 +469,7 @@ fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>, now_ms: i64) ->
                 let start = chars.len().saturating_sub(4);
                 a.id_suffix = chars[start..].iter().collect();
             }
+            a.own_id = own_id(provider, &a.id);
             // Never retain full upstream account ID in memory/UI
             a.id.clear();
             if let Some(row) = a.more.get_mut("hub").and_then(|row| row.as_object_mut()) {
@@ -498,7 +519,9 @@ fn gets_requests(a: &HubAccount, now_ms: i64) -> bool {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct RawHubResponse {
+    read_at: Option<i64>,
     providers: HashMap<String, Vec<HubAccount>>,
     #[serde(flatten)]
     beside: Beside,
@@ -557,6 +580,8 @@ pub async fn fetch_hub_snapshot(
         out: HashMap::new(),
         beside: Beside::default(),
         error: None,
+        trouble: None,
+        read_at: None,
     };
     let Some(creds) = cached_creds.cloned().or_else(|| resolve_creds(cfg)) else {
         snap.error = Some("err:no_auth_key".to_string());
@@ -568,6 +593,11 @@ pub async fn fetch_hub_snapshot(
             snap.providers = normalize_accounts(read.providers, chrono::Utc::now().timestamp_millis());
             snap.out = snap.providers.iter().filter_map(|(id, accs)| Some((id.clone(), all_out(accs)?))).collect();
             snap.beside = read.beside;
+            snap.read_at = read.read_at;
+            // A clock of the Hub that is ahead must not name a time to come.
+            if let Some(at) = read.read_at.and_then(chrono::DateTime::from_timestamp_millis).filter(|at| *at < chrono::Utc::now()) {
+                snap.fetched_at = at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            }
         }
         Err(e) => snap.error = Some(e),
     }
@@ -745,8 +775,28 @@ impl HubSnapshot {
             self.out = last.out.clone();
             self.beside = last.beside.clone();
             self.fetched_at = last.fetched_at.clone();
+            self.read_at = last.read_at;
         }
         self
+    }
+
+    /// The Hub was not reached, or the server before it had nothing behind it. Such a reading may work a moment later.
+    pub fn is_missed(&self) -> bool {
+        self.error.as_deref().is_some_and(|e| e.starts_with("err:connect:") || e.starts_with("err:http:5"))
+    }
+}
+
+/// Whether OpenCodex itself does not run: nobody listens at the address the programs of this computer use, or the
+/// server before it has nothing behind it. Asked only after a failed reading; `/healthz` needs no key and changes
+/// nothing. No answer at all may be the network of this computer, so it is not taken for OpenCodex.
+pub async fn opencodex_is_off(cfg: &AppConfig) -> bool {
+    let base = [&cfg.client_base, &cfg.hub_base].into_iter().map(|b| b.trim().trim_end_matches('/')).find(|b| !b.is_empty());
+    let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(5)).build() else { return false };
+    match client.get(format!("{}/healthz", base.unwrap_or(DEFAULT_HUB_BASE))).send().await {
+        Ok(answer) => matches!(answer.status().as_u16(), 502..=504),
+        Err(e) => std::iter::successors(Some(&e as &dyn std::error::Error), |e| e.source())
+            .filter_map(|e| e.downcast_ref::<std::io::Error>())
+            .any(|e| e.kind() == std::io::ErrorKind::ConnectionRefused),
     }
 }
 
@@ -930,6 +980,7 @@ mod account_tests {
             out: HashMap::new(),
             beside: Beside { model_map: Some(at.into()), ..Beside::default() },
             error: error.map(str::to_string),
+            ..Default::default()
         };
         let good = snap("12:00", None, 2);
         let failed = snap("12:01", Some("err:http:502"), 0).or_last(Some(&good));
@@ -937,6 +988,41 @@ mod account_tests {
         assert_eq!(serde_json::to_value(&failed).unwrap()["modelMap"], "12:00");
         assert_eq!(failed.error.as_deref(), Some("err:http:502"));
         assert_eq!(snap("12:02", None, 1).or_last(Some(&failed)).providers["xai"].len(), 1);
+    }
+
+    #[test]
+    fn only_a_hub_out_of_reach_counts_as_missed() {
+        let missed = |error: Option<&str>| HubSnapshot { error: error.map(str::to_string), ..Default::default() }.is_missed();
+        assert!(["err:connect:timed out", "err:http:502", "err:http:503"].iter().all(|e| missed(Some(e))));
+        assert!([None, Some("err:no_auth_key"), Some("err:http:401"), Some("err:http:404"), Some("err:json_parse:x")].iter().all(|e| !missed(*e)));
+    }
+
+    #[test]
+    fn opencodex_is_off_only_where_nobody_listens_or_a_gateway_says_so() {
+        use std::io::{Read, Write};
+        let ask = |base: String| {
+            let cfg = AppConfig { client_base: base, ..Default::default() };
+            tauri::async_runtime::block_on(opencodex_is_off(&cfg))
+        };
+        let answering = |status: &'static str| {
+            let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = format!("http://{}/", server.local_addr().unwrap());
+            std::thread::spawn(move || {
+                let (mut peer, _) = server.accept().unwrap();
+                let mut asked = [0; 1024];
+                let n = peer.read(&mut asked).unwrap();
+                assert!(asked[..n].starts_with(b"GET /healthz "));
+                write!(peer, "HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").unwrap();
+            });
+            base
+        };
+        assert!(!ask(answering("200 OK")));
+        assert!(!ask(answering("404 Not Found")));
+        assert!(ask(answering("502 Bad Gateway")));
+        assert!(ask(answering("503 Service Unavailable")));
+        let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        assert!(ask(format!("http://{nobody}")));
+        assert!(!ask("http://no-such-host.invalid".into()));
     }
 }
 

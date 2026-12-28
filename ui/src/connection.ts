@@ -1,5 +1,5 @@
 import { t } from "./i18n";
-import { clock, countdown, displayName, getProviderDef } from "./providers";
+import { displayName, getProviderDef } from "./providers";
 import { accountState, canSwitchTo, outLine } from "./state";
 import type {
   Answered,
@@ -23,9 +23,13 @@ export const PROGRAMS: Readonly<Record<ClientId, { name: string; provider: Provi
 type Snap = HubSnapshot | null;
 
 const accountsOf = (snap: Snap, provider: ProviderId): HubAccount[] => snap?.providers?.[provider] ?? [];
-const canAnswer = (snap: Snap, provider: ProviderId): boolean => accountsOf(snap, provider).some((a) => a.usable);
 
-export const modelsFor = (snap: Snap, client: ClientId): HubModel[] => snap?.models?.[client] ?? [];
+/** The models a program can ask for, those of its own provider first. */
+export function modelsFor(snap: Snap, client: ClientId): HubModel[] {
+  const models = snap?.models?.[client] ?? [];
+  const own = (m: HubModel): boolean => m.provider === PROGRAMS[client].provider;
+  return [...models.filter(own), ...models.filter((m) => !own(m))];
+}
 /** A model without its provider, which the list says already ("gpt-6.3-astra (native)", "xai/grok-4.7"). */
 export const modelName = (model: HubModel): string => (model.name || model.id).replace(/^.*\//, "").replace(/ \([^)]*\)$/, "");
 
@@ -49,8 +53,8 @@ export const mapChange = (snap: Snap): MapChange | null => snap?.modelMap?.bar ?
 /** Whether the Hub lets this app change its model map. */
 export const canChangeMap = (snap: Snap): boolean => snap?.modelMap != null && "bar" in snap.modelMap;
 
-/** The Hub cannot be asked now. A missing key or a refused one is a matter of this app alone. */
-export const isCut = (snap: Snap): boolean => /^err:(connect:|http:5)/.test(snap?.error ?? "");
+/** opencodex does not run. That this app gets no accounts says nothing about the programs. */
+export const isOff = (snap: Snap): boolean => snap?.trouble === "off";
 
 /** The model that answers a program's new sessions, as far as its settings and the Hub's map tell. */
 export function answering(state: ClientState, snap: Snap): { model?: HubModel; provider: ProviderId } {
@@ -67,7 +71,6 @@ export function answering(state: ClientState, snap: Snap): { model?: HubModel; p
 
 export type Way =
   | { kind: "route" | "coupons" | "undoMap"; label: string }
-  | { kind: "go-on"; label: string; model: HubModel }
   | { kind: "account"; label: string; provider: ProviderId; account: HubAccount; name: string }
   | { kind: "page"; label: string; provider: ProviderId };
 
@@ -79,14 +82,6 @@ export interface Block {
   ways: Way[];
 }
 
-/** The model to go on with when a provider is out: the newest of another one that can answer. Never Grok. */
-export function suggestion(client: ClientId, snap: Snap, out: ProviderId): HubModel | undefined {
-  const able = modelsFor(snap, client).filter(
-    (m) => m.provider !== out && m.provider !== "xai" && !/grok/i.test(`${m.id} ${m.name ?? ""}`) && canAnswer(snap, m.provider)
-  );
-  return able.sort((a, b) => versionOf(modelName(b)) - versionOf(modelName(a)))[0];
-}
-
 const leastUsed = (accounts: HubAccount[]): HubAccount | undefined =>
   accounts.filter((a) => a.usable && canSwitchTo(a, true)).sort((a, b) => (a.usedPercent ?? 0) - (b.usedPercent ?? 0))[0];
 
@@ -94,26 +89,22 @@ export function blocked(state: ClientState, snap: Snap): Block | null {
   if (state.trouble || state.route !== "opencodex" || !snap) return null;
   const program = PROGRAMS[state.client].name;
   const toOwn: Way = { kind: "route", label: t("prog.toOwn") };
-  if (isCut(snap)) {
-    const since = snap.fetchedAt ? t("block.cutSince", { time: clock(Date.parse(snap.fetchedAt)) }) : "";
-    return { mark: t("mark.cut"), title: [t("block.cut"), since].filter(Boolean).join(" · "), why: t("block.cutWhy", { program }), ways: [toOwn] };
-  }
+  if (isOff(snap)) return { mark: t("mark.off"), title: t("gap.off"), why: t("block.offWhy", { program }), ways: [toOwn] };
   const { provider, model } = answering(state, snap);
   const accounts = accountsOf(snap, provider);
   const name = getProviderDef(provider).name;
   const out = snap.out?.[provider];
   if (out) {
-    const back = out.backAt ? t("block.back", { time: clock(out.backAt), left: countdown(out.backAt) }) : t("block.backUnknown");
-    const next = suggestion(state.client, snap, provider);
     const tickets = accounts.some((a) => a.tickets?.items?.length || a.quota?.resetCredits);
     const changed = state.client === "claude" && mapChange(snap);
-    const ways: Way[] = changed ? [{ kind: "undoMap", label: t("action.undo") }] : next ? [{ kind: "go-on", label: t("block.goOn", { model: modelName(next) }), model: next }] : [];
+    // Another model is his to choose in the list below; none is put forward here.
+    const ways: Way[] = changed ? [{ kind: "undoMap", label: t("action.undo") }] : [];
     if (tickets) ways.push({ kind: "coupons", label: t("block.coupons") });
     if (!ways.length) ways.push(toOwn);
     return {
       mark: t("mark.out"),
       title: outLine(name, out),
-      why: [back, next || changed ? "" : t("block.noOther")].filter(Boolean).join(" "),
+      why: out.backAt ? "" : t("block.backUnknown"),
       ways,
     };
   }
@@ -166,10 +157,10 @@ export function shorterWindow(snap: Snap, from: string, to: HubModel): number | 
 }
 
 /** Why the chosen model cannot answer on every computer; empty when it can. */
-export function whyNotEverywhere(snap: Snap, to: HubModel, all: boolean): string {
-  if (isCut(snap)) return t("pick.cut");
+export function whyNotEverywhere(snap: Snap, to: HubModel): string {
+  if (isOff(snap)) return t("pick.off");
   if (!canChangeMap(snap)) return t("pick.notOffered");
   if (mapChange(snap)) return t("pick.undoFirst");
-  if (!all && !replaceable(snap, to, null).length) return t("pick.nothingToReplace");
+  if (!replaceable(snap, to, null).length) return t("pick.nothingToReplace");
   return "";
 }

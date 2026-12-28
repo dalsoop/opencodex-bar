@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
-import { answering, blocked, canChangeMap, lastAnswer, listed, replaceable, shorterWindow, suggestion, whyNotEverywhere, whyNotHere } from "../src/connection";
+import { answering, blocked, canChangeMap, lastAnswer, listed, replaceable, shorterWindow, whyNotEverywhere, whyNotHere } from "../src/connection";
 import { allTickets } from "../src/coupons";
 import { t } from "../src/i18n";
 import type { AccountFlag, ClientState, HubAccount, HubModel, HubSnapshot, ModelMap } from "../src/types";
@@ -54,19 +54,18 @@ test("the model that answers follows the Hub's map only for requests that reach 
   expect(answering(program({ model: "claude-opus-5-5" }), snap(used)).model?.id).toBe("ocx-claude-native--gpt-6-luna");
 });
 
-test("all accounts used up: it says until when and offers the newest other model, never Grok", () => {
+test("all accounts used up: it says until when and puts no other model forward", () => {
   const block = blocked(program(), snap(used))!;
-  expect(block).toMatchObject({ mark: "막힘", title: "Claude 모두 사용함 · 가장 빠른 초기화 15:00", why: "가장 빠른 초기화는 15:00(1시간 뒤)입니다." });
-  expect(block.ways[0]).toMatchObject({ kind: "go-on", label: "gpt-6.3-astra로 계속하기" });
-  const onlyGrok = snap(used, { models: { claude: claude.filter((m) => m.provider !== "openai") } });
-  expect(suggestion("claude", onlyGrok, "anthropic")).toBeUndefined();
-  expect(blocked(program(), onlyGrok)?.ways.map((way) => way.kind)).toEqual(["route"]);
+  expect(block).toMatchObject({ mark: "막힘", title: "Claude 모두 사용함 · 가장 빠른 초기화 15:00", why: "" });
+  expect(block.ways.map((way) => way.kind)).toEqual(["route"]);
+  const coupon = account("c001", "quotaExhausted", { tickets: { state: "read", items: [{ left: 1 }] } });
+  expect(blocked(program(), snap([...used, coupon]))?.ways.map((way) => way.kind)).toEqual(["coupons"]);
 });
 
 test("with a change of the map in force the way out of a used-up model is to undo it", () => {
   const change = snap([account("a001")], { out: { openai: { usedUp: true } }, modelMap: inForce("*", ASTRA) });
   expect(blocked(program(), change)?.ways.map((way) => way.kind)).toEqual(["undoMap"]);
-  expect(whyNotEverywhere(change, model("luna"), true)).toBe("지금 적용 중인 변경을 먼저 되돌려야 합니다.");
+  expect(whyNotEverywhere(change, model("luna"))).toBe("지금 적용 중인 변경을 먼저 되돌려야 합니다.");
 });
 
 test("a refused account blocks the refused family only, and another account is one press away", () => {
@@ -75,18 +74,19 @@ test("a refused account blocks the refused family only, and another account is o
   expect(blocked(program({ model: "sonnet" }), snap(refused))).toBeNull();
 });
 
-test("an unreachable Hub cuts off only the programs that use it, and a missing key of this app nobody", () => {
-  const cut = snap([account("a001")], { error: "err:connect:timeout" });
-  expect(blocked(program(), cut)).toMatchObject({ mark: "끊김", ways: [{ kind: "route" }] });
-  expect(blocked(program({ route: "own" }), cut)).toBeNull();
-  expect(blocked(program(), snap([account("a001")], { error: "err:no_auth_key" }))).toBeNull();
+test("an opencodex that is off stops only the programs that use it, and accounts that do not come stop nobody", () => {
+  const without = (trouble: HubSnapshot["trouble"]) => snap([account("a001")], { error: "err:http:502", trouble });
+  expect(blocked(program(), without("off"))).toMatchObject({ mark: "꺼짐", title: "opencodex가 꺼져 있습니다", ways: [{ kind: "route" }] });
+  expect(blocked(program({ route: "own" }), without("off"))).toBeNull();
+  expect(whyNotEverywhere(without("off"), model("astra"))).toBe("opencodex가 켜지면 바꿀 수 있습니다.");
+  for (const trouble of ["late", "error", null] as const) expect(blocked(program(), without(trouble))).toBeNull();
 });
 
 test("a choice for everybody needs the Hub's offer and leaves the entries of others alone", () => {
   expect(canChangeMap(snap(used))).toBe(true);
   expect(canChangeMap(snap(used, { modelMap: { entries: {} } }))).toBe(false);
-  expect(whyNotEverywhere(snap(used, { modelMap: undefined }), model("astra"), true)).toBe("허브가 아직 이 변경을 받지 않습니다.");
-  expect(whyNotEverywhere(snap(used), model("astra"), true)).toBe("");
+  expect(whyNotEverywhere(snap(used, { modelMap: undefined }), model("astra"))).toBe("허브가 아직 이 변경을 받지 않습니다.");
+  expect(whyNotEverywhere(snap(used), model("astra"))).toBe("");
   // claude-opus-5-5 has an entry of somebody else; the model that is asked for here comes first.
   expect(replaceable(snap(used), model("astra"), "sonnet").map((m) => m.id)).toEqual(["claude-sonnet-5-6", "claude-opus-5-6"]);
   expect(replaceable(snap(used), model("claude-opus-5-6"), null).map((m) => m.id)).toEqual(["claude-sonnet-5-6"]);

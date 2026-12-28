@@ -5,12 +5,12 @@ export const DEFAULT_HUB = "http://127.0.0.1:10100";
 export const DEFAULT_PINNED: readonly ProviderId[] = ["google-antigravity", "xai"];
 
 export const KNOWN_PROVIDERS: readonly ProviderDef[] = [
-  { id: "anthropic", name: "Claude", title: "Anthropic Claude", color: "#D97757", sample: [1, 36] },
-  { id: "cursor", name: "Cursor", color: "#A855F7", sample: [1, 8] },
-  { id: "google-antigravity", name: "Antigravity", title: "Google Antigravity", color: "#4285F4", sample: [2, 22] },
+  { id: "anthropic", name: "Claude", title: "Anthropic Claude", color: "#D97757", sample: [1, 36], planPage: "https://claude.ai/settings/billing" },
+  { id: "cursor", name: "Cursor", color: "#A855F7", sample: [1, 8], planPage: "https://cursor.com/dashboard/billing" },
+  { id: "google-antigravity", name: "Antigravity", title: "Google Antigravity", color: "#4285F4", sample: [2, 22], planPage: "https://one.google.com/settings" },
   { id: "local-llm", name: "Local LLM", color: "#F59E0B", sample: [1, 0] },
-  { id: "openai", name: "Codex", title: "OpenAI (Codex login)", color: "#10A37F", sample: [1, 12] },
-  { id: "xai", name: "Grok", title: "xAI Grok", color: "#38BDF8", sample: [2, 5] },
+  { id: "openai", name: "Codex", title: "OpenAI (Codex login)", color: "#10A37F", sample: [1, 12], planPage: "https://chatgpt.com/#settings/Billing" },
+  { id: "xai", name: "Grok", title: "xAI Grok", color: "#38BDF8", sample: [2, 5], planPage: "https://grok.com/?_s=billing" },
 ];
 
 const KNOWN_PROVIDER_MAP: ReadonlyMap<string, ProviderDef> = new Map(
@@ -86,9 +86,10 @@ export function resolveProviders(
   return snapKeys.sort().map(getProviderDef);
 }
 
-/** opencodex's names for upstream tiers (`PLAN_NAMES` in its account-quota-table.ts); any other tier shows raw there too. */
+/** opencodex's names for upstream tiers (`PLAN_NAMES` in its account-quota-table.ts), and one that it shows raw. */
 const PLAN_NAMES: Readonly<Record<string, string>> = {
   "g1-pro-tier": "Pro",
+  "g1-ultra-tier": "Ultra",
   "free-tier": "Free",
   "standard-tier": "Standard",
   free: "Free",
@@ -100,9 +101,19 @@ const PLAN_NAMES: Readonly<Record<string, string>> = {
   edu: "Edu",
 };
 
-export function fmtPlan(plan?: string | null): string {
-  const trimmed = (plan ?? "").trim();
-  return PLAN_NAMES[trimmed.toLowerCase()] ?? trimmed;
+/** How a provider's own identifier looks ("default_claude_ai"). No plan is called that: opencodex has not read it yet. */
+const IDENTIFIER = /^[a-z0-9]+([_-][a-z0-9]+)+$/;
+
+/** An account's plan for its badge, and what there is to say about that. */
+export function planOf({ plan, planCheck }: HubAccount): { label: string; note: string; checked: string } | null {
+  const given = (plan ?? "").trim();
+  if (!given) return null;
+  const name = PLAN_NAMES[given.toLowerCase()] ?? given;
+  const next = planCheck?.nextBy && planCheck.nextBy > Date.now() ? t("plan.next", { time: clock(planCheck.nextBy) }) : "";
+  const checked = planCheck?.at ? t("plan.checked", { time: clock(planCheck.at) }) : "";
+  if (IDENTIFIER.test(name)) return { label: t("plan.unknown"), note: next, checked };
+  if (planCheck?.mayHaveChanged) return { label: `${name}?`, note: next, checked };
+  return { label: name, note: "", checked };
 }
 
 export const toMs = (time: number): number => (time < 100_000_000_000 ? time * 1000 : time);

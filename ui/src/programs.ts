@@ -3,7 +3,7 @@ import {
   PROGRAMS,
   answering,
   blocked,
-  isCut,
+  isOff,
   lastAnswer,
   mapChange,
   modelName,
@@ -63,6 +63,16 @@ export function programsMark(snap: HubSnapshot | null): HTMLElement | null {
   return mapChange(snap) ? el("span", "mark", t("mark.changed")) : null;
 }
 
+/** Asks whether the program that opencodex leaves without an answer shall go back to its own sign-in. */
+export function askOwn(host: Host): HTMLElement | null {
+  const state = states.find((s) => blocked(s, host.snapshot())?.ways[0]?.kind === "route");
+  return state ? button("way", t("prog.toOwn"), "to-own", () => {
+    host.showPrograms();
+    shown = state.client;
+    open(host, { kind: "route", to: "own" });
+  }) : null;
+}
+
 /** Forgets the open question when the tab is left. */
 export function leavePrograms(): void {
   ask = null;
@@ -117,11 +127,11 @@ function open(host: Host, next: Ask | null): void {
   document.querySelector("#view-programs .ask")?.scrollIntoView({ block: "nearest" });
 }
 
-function askModel(host: Host, state: ClientState, model: HubModel, all = false): void {
+function askModel(host: Host, state: ClientState, model: HubModel): void {
   const snap = host.snapshot();
-  const everywhere = state.client === "claude" && !whyNotEverywhere(snap, model, all);
-  const from = all ? ALL_CLAUDE : (replaceable(snap, model, state.model)[0]?.id ?? "");
-  open(host, { kind: "model", model, where: everywhere ? "all" : "here", from });
+  // A program that does not ask the Hub is not reached by a change there: then this computer is what is meant.
+  const hereOnly = state.client !== "claude" || Boolean(whyNotEverywhere(snap, model)) || (state.route !== "opencodex" && !whyNotHere(state, model));
+  open(host, { kind: "model", model, where: hereOnly ? "here" : "all", from: replaceable(snap, model, state.model)[0]?.id ?? "" });
 }
 
 /* ── parts ── */
@@ -150,12 +160,10 @@ function oneLine(className: string, key: string, text: string, more: string[], .
   return node;
 }
 
-function follow(host: Host, state: ClientState, way: Way): void {
+function follow(host: Host, way: Way): void {
   switch (way.kind) {
     case "route":
       return open(host, { kind: "route", to: "own" });
-    case "go-on":
-      return askModel(host, state, way.model, true);
     case "undoMap":
       return void undoMap(host);
     case "coupons":
@@ -170,7 +178,7 @@ function follow(host: Host, state: ClientState, way: Way): void {
 function blockBox(host: Host, state: ClientState): HTMLElement | null {
   const block = blocked(state, host.snapshot());
   if (!block) return null;
-  const ways = block.ways.map((way, i) => button(i ? "way" : "btn main", way.label, `way-${way.kind}`, () => follow(host, state, way)));
+  const ways = block.ways.map((way, i) => button(i ? "way" : "btn main", way.label, `way-${way.kind}`, () => follow(host, way)));
   const node = box("alert", oneLine("line-row", "block", block.title, [block.why]), ask ? null : box("acts", ...ways));
   node.setAttribute("role", "alert");
   return node;
@@ -227,9 +235,10 @@ function facts(rows: [string, string, HTMLElement | null][]): HTMLElement {
   return list;
 }
 
-/** The facts of a connection; what there is to say about them comes on the pointer or the keyboard. */
+/** The facts of a connection; what is out of order about it comes on the pointer or the keyboard. */
 function factsWith(note: string, rows: [string, string, HTMLElement | null][]): HTMLElement {
   const card = box("fcard", facts(rows));
+  if (!note) return card;
   card.tabIndex = 0;
   card.dataset.key = "facts";
   card.setAttribute("role", "group");
@@ -245,16 +254,15 @@ function factsCard(state: ClientState, snap: HubSnapshot | null): HTMLElement {
   if (state.route === "own") {
     const own = t(`route.own.${state.client}`);
     const signIn = state.signedIn === null ? null : el("span", "s", t(state.signedIn ? "fact.signedIn" : "fact.notSignedIn"));
-    const note = state.canOpencodex ? `prog.ownQuota.${state.client}` : "route.noAddress";
-    return factsWith(t(note), [asked, [t("fact.where"), own, signIn]]);
+    return factsWith(state.canOpencodex ? "" : t("route.noAddress"), [asked, [t("fact.where"), own, signIn]]);
   }
   const last = lastAnswer(state.client, snap);
   if (last) {
     const other = last.asked && last.asked !== last.served;
-    return factsWith(t("fact.allMacs"), [
+    return factsWith("", [
       asked,
-      [t("fact.served"), last.served, el("span", "s", other ? t("fact.insteadOf", { model: last.asked }) : clock(last.at))],
-      [t("fact.account"), last.name, last.account && !isCut(snap) ? el("span", "s", figure(last.account, last.provider)) : null],
+      [t("fact.served"), last.served, el("span", "s", other ? t("fact.insteadOf", { model: last.asked }) : t("fact.allMacs", { time: clock(last.at) }))],
+      [t("fact.account"), last.name, last.account ? el("span", "s", figure(last.account, last.provider)) : null],
     ]);
   }
   const { provider } = answering(state, snap);
@@ -272,22 +280,16 @@ function actions(host: Host, state: ClientState, asked: Ask, label: string): HTM
   );
 }
 
-/** What a new connection does to the work that runs, before it is made. */
+/** The question before a new connection, with what stops working or needs a person then. */
 function askRoute(host: Host, state: ClientState, asked: Extract<Ask, { kind: "route" }>): HTMLElement {
   const own = asked.to === "own";
   const { client } = state;
-  const rows = el("dl", "");
-  const row = (label: string, text: string, strong = ""): void => rows.append(el("dt", "", label), el("dd", strong, text));
-  row(t("ask.running"), t(`ask.running.${client}`));
-  if (own && client === "claude") row(t("ask.otherModels"), t("ask.otherModels.claude"));
-  if (own) {
-    if (state.signedIn === false) row(t("ask.account"), t(`ask.noSignIn.${client}`), "strong");
-    else row(t("ask.account"), t(state.signedIn ? `ask.ownAccount.${client}` : "ask.unknownSignIn"));
-  } else {
-    row(t("ask.account"), t("ask.hubAccount"));
-  }
+  const needs = [
+    client === "codex" ? "ask.reopen" : own ? "ask.otherModels" : "",
+    !own || state.signedIn ? "" : state.signedIn === false ? `ask.noSignIn.${client}` : "ask.unknownSignIn",
+  ].filter(Boolean);
   const title = t(own ? "ask.own" : "ask.opencodex", { program: program(state) });
-  return box("ask", el("h2", "", title), rows, actions(host, state, asked, t(own ? "prog.toOwn" : "prog.toOpencodex")));
+  return box("ask", el("h2", "", title), ...needs.map((key) => el("p", "note", t(key))), actions(host, state, asked, t(own ? "prog.toOwn" : "prog.toOpencodex")));
 }
 
 function choice(host: Host, on: boolean, title: string, text: string, why: string, key: string, pick: () => void): HTMLElement {
@@ -298,28 +300,29 @@ function choice(host: Host, on: boolean, title: string, text: string, why: strin
   node.setAttribute("role", "radio");
   node.setAttribute("aria-checked", String(on));
   node.disabled ||= Boolean(why);
-  node.append(el("span", "rad"), box("pick-text", el("b", "", title), el("small", "", why || text)));
+  const more = why || text;
+  node.append(el("span", "rad"), box("pick-text", el("b", "", title), more ? el("small", "", more) : null));
   return node;
 }
 
 function askWhere(host: Host, state: ClientState, asked: Extract<Ask, { kind: "model" }>): HTMLElement {
   const snap = host.snapshot();
   const { model } = asked;
-  const all = asked.from === ALL_CLAUDE;
   const notHere = whyNotHere(state, model);
   const parts: (HTMLElement | null)[] = [];
   let possible = !notHere;
   if (state.client === "claude") {
-    const notAll = whyNotEverywhere(snap, model, all);
+    const notAll = whyNotEverywhere(snap, model);
     possible = asked.where === "all" ? !notAll : !notHere;
     parts.push(
-      choice(host, asked.where === "all", t("pick.all"), t(state.route !== "opencodex" ? "pick.allButHere" : all ? "pick.allText" : "pick.oneText"), notAll, "all", () => (asked.where = "all")),
-      choice(host, asked.where === "here", t("pick.here"), t("pick.hereText"), notHere, "here", () => (asked.where = "here"))
+      choice(host, asked.where === "all", t("pick.all"), state.route === "opencodex" ? "" : t("pick.allButHere"), notAll, "all", () => (asked.where = "all")),
+      choice(host, asked.where === "here", t("pick.here"), "", notHere, "here", () => (asked.where = "here"))
     );
-    if (asked.where === "all" && !notAll && !all) {
+    if (asked.where === "all" && !notAll) {
       const select = el("select", "input");
       select.dataset.key = "from";
       for (const m of replaceable(snap, model, state.model)) select.append(new Option(modelName(m), m.id, false, m.id === asked.from));
+      if (model.provider !== "anthropic") select.append(new Option(t("pick.everyClaude"), ALL_CLAUDE, false, asked.from === ALL_CLAUDE));
       select.onchange = () => {
         asked.from = select.value;
         host.redraw();
@@ -328,24 +331,25 @@ function askWhere(host: Host, state: ClientState, asked: Extract<Ask, { kind: "m
       label.append(el("span", "", t("pick.from")), select);
       parts.splice(1, 0, label);
     }
+    if (asked.where === "all" && !notAll) parts.push(el("p", "note", t("pick.running")));
     const most = asked.where === "all" && !notAll ? shorterWindow(snap, asked.from, model) : null;
     if (most) {
       const size = new Intl.NumberFormat(getLocale(), { notation: "compact" }).format(most);
       parts.push(el("p", "note", t("pick.window", { size })));
     }
   } else {
-    parts.push(el("p", "note", notHere || t("pick.codexText")));
+    parts.push(el("p", "note", notHere || t("ask.reopen")));
   }
   const act = actions(host, state, asked, t("prog.change"));
   if (!possible) act.querySelector<HTMLButtonElement>(".main")!.disabled = true;
-  return box("ask", el("h2", "", t(all ? "ask.goOn" : "ask.model", { model: modelName(model) })), ...parts, act);
+  return box("ask", el("h2", "", t("ask.model", { model: modelName(model) })), ...parts, act);
 }
 
 function modelList(host: Host, state: ClientState): HTMLElement[] {
   const snap = host.snapshot();
   const models = modelsFor(snap, state.client);
   const head = box("head", el("h2", "", t("prog.models")));
-  if (!models.length) return [head, el("p", "note pad", t(!snap ? "pws.accountsLoading" : isCut(snap) ? "pick.cut" : "prog.noModels"))];
+  if (!models.length) return [head, el("p", "note pad", t(isOff(snap) ? "pick.off" : !snap || snap.error ? "pws.accountsLoading" : "prog.noModels"))];
   const now = state.route === "other" ? undefined : answering(state, snap).model;
   const list = el("div", "models");
   for (const provider of new Set(models.map((m) => m.provider))) {
@@ -362,7 +366,7 @@ function modelList(host: Host, state: ClientState): HTMLElement[] {
       row.disabled ||= Boolean(out) || on;
       if (on) row.setAttribute("aria-current", "true");
       list.append(row);
-      if (ask?.kind === "model" && ask.from !== ALL_CLAUDE && ask.model.id === model.id) list.append(askWhere(host, state, ask));
+      if (ask?.kind === "model" && ask.model.id === model.id) list.append(askWhere(host, state, ask));
     }
   }
   return [head, list];
@@ -414,8 +418,6 @@ function drawPrograms(host: Host, root: HTMLElement): void {
   const parts = [
     doneBox(host, state),
     blockBox(host, state),
-    // "Go on with …" is asked where it was pressed, any other model at its row in the list.
-    ask?.kind === "model" && ask.from === ALL_CLAUDE ? askWhere(host, state, ask) : null,
     routeSwitch(host, state),
     ask?.kind === "route" ? askRoute(host, state, ask) : null,
     factsCard(state, host.snapshot()),

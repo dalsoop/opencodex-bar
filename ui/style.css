@@ -209,7 +209,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 
 .detail { padding: 16px; }
 /* Room under the list for the detail of a row, so that it covers no other row. */
-#view-main { padding-bottom: 204px; }
+#view-main { padding-bottom: 220px; }
 #view-coupons { padding-bottom: 120px; }
 .idrow { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 4px 0 6px; }
 .id-name { font-size: 13px; font-weight: 600; }
@@ -247,7 +247,8 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .turn.on:empty { width: 7px; height: 7px; margin: 0 5px; }
 .row-name { flex: 1 1 60px; font-weight: 500; color: var(--t2); }
 .row.cur .row-name { color: var(--t1); font-weight: 600; }
-.row .badge { max-width: 78px; }
+.row .badge { max-width: 86px; }
+.ending { flex: none; font-size: 10.5px; font-weight: 600; color: var(--t2); white-space: nowrap; }
 .bar.mini { flex: none; width: 46px; }
 .fig { flex: none; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .row .bar.mini + .fig { min-width: 50px; text-align: right; }
@@ -305,6 +306,13 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .coupons.have { color: var(--t1); font-weight: 600; }
 .coupons > span { flex: 1; min-width: 0; }
 .coupons svg { flex: none; width: 12px; height: 12px; margin-top: 1.5px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
+.coupons.have > .way + .way { margin-left: 7px; }
+.tip .way.plain { display: inline; font-weight: 500; color: inherit; }
+.tip.kept .way.plain { font-weight: 600; color: var(--accent); }
+.way.plain + .way { margin-left: auto; }
+.coupons.entry { align-items: center; gap: 10px; }
+.coupons.entry > .input { flex: none; width: 118px; padding: 1px 6px; font-size: 11px; font-weight: 500; }
+.coupons.entry > .btn { margin-left: -4px; padding: 3px 9px; font-size: 11px; }
 .way { flex: none; font-size: inherit; font-weight: 600; color: var(--accent); white-space: nowrap; border-radius: 3px; }
 .way.go { color: var(--inv); font-size: 11px; border-radius: 6px; }
 .way:not(.go):hover { text-decoration: underline; }
@@ -559,7 +567,9 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   .tip { position: static; flex: 0 0 100%; margin: 0 0 8px; box-shadow: none; }
   .go { top: 5px; min-height: 34px; padding: 0 9px; font-size: 12px; }
 
-  .row > .btn { min-height: 34px; }
+  .row > .btn, .coupons.entry > .btn { min-height: 34px; }
+  .coupons.entry { flex-wrap: wrap; }
+  .coupons.entry > .input { width: 150px; font-size: 16px; }
 
   /* 16px keeps iOS from zooming the page when a field takes focus. */
   .input { min-height: 38px; font-size: 16px; }

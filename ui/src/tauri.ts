@@ -3,6 +3,8 @@ import type {
   ClientId,
   ClientState,
   ClientWish,
+  EndWish,
+  Ends,
   GetStateResponse,
   HubSnapshot,
   MapWish,
@@ -62,6 +64,14 @@ export function changeClient(client: ClientId, wish: ClientWish): Promise<Client
 
 export function changeModelMap(wish: MapWish): Promise<HubSnapshot> {
   return window.__TAURI__.core.invoke<HubSnapshot>("change_model_map", { wish });
+}
+
+export function subscriptionEnds(): Promise<Ends> {
+  return window.__TAURI__.core.invoke<Ends>("subscription_ends");
+}
+
+export function changeSubscriptionEnd(ownId: string, change: EndWish): Promise<Ends> {
+  return window.__TAURI__.core.invoke<Ends>("change_subscription_end", { ownId, change });
 }
 
 export function resizePopover(height: number): Promise<void> {

@@ -2,12 +2,17 @@
 mod cli;
 #[cfg(desktop)]
 mod clients;
+mod ends;
+mod file;
+mod gap;
 #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
 mod gujo;
 mod hub;
 #[cfg(desktop)]
 mod tray_icon;
 
+use ends::Ends;
+use gap::{Gap, Trouble};
 use hub::{
     fetch_hub_snapshot, load_config, resolve_creds, save_from_window, switch_hub_account, AppConfig,
     HubSnapshot, MapWish, ResolvedCreds,
@@ -19,6 +24,7 @@ use hub::{Flag, Out};
 #[cfg(desktop)]
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 #[cfg(desktop)]
 use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(desktop)]
@@ -28,7 +34,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(desktop)]
 use tauri::{PhysicalPosition, PhysicalSize, WindowEvent};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 #[cfg(desktop)]
 use tray_icon::{render_tray_image, BarSlot};
 
@@ -38,6 +44,17 @@ const TRAY_ID: &str = "opencodex-bar-tray";
 const BLUR_TOGGLE_GUARD_MS: u64 = 280;
 #[cfg(desktop)]
 const SHOW_FOCUS_GRACE_MS: u64 = 150;
+
+/// A person's press is not answered with a failure before the readings were tried this long.
+const PATIENCE: Duration = Duration::from_secs(20);
+const PRESS_RETRY: Duration = Duration::from_secs(3);
+
+/// The reader gives the same document for half a minute on purpose. One that still comes after this long is all it has:
+/// OpenCodex did not answer it. Measured from its first coming, as the clocks of two computers may differ.
+const SAME_DOCUMENT: Duration = Duration::from_secs(45);
+
+/// A reading has ended, whoever asked for it. The wait for the next one begins anew.
+static READING_ENDED: Notify = Notify::const_new();
 
 #[cfg(desktop)]
 static LAST_BLUR_HIDE_MS: AtomicU64 = AtomicU64::new(0);
@@ -59,6 +76,9 @@ struct SharedState {
     /// Readings are numbered as they start; one up to `outdated` was overtaken while it ran and is not shown.
     started: u64,
     outdated: u64,
+    gap: Gap,
+    /// When the document shown now came for the first time.
+    came: Option<Instant>,
 }
 
 impl SharedState {
@@ -67,17 +87,42 @@ impl SharedState {
         self.outdated = self.started;
     }
 
-    /// What to show once reading `seq` has ended, and whether that is this reading.
-    fn settle(&mut self, seq: u64, force: bool, read: HubSnapshot) -> (HubSnapshot, bool) {
+    /// No fresh answer: the Hub was out of reach, or its reader handed on what it had said before.
+    fn is_missed(&self, read: &HubSnapshot, now: Instant) -> bool {
+        read.is_missed() || (self.is_known(read) && self.came.is_some_and(|came| now.duration_since(came) >= SAME_DOCUMENT))
+    }
+
+    fn is_known(&self, read: &HubSnapshot) -> bool {
+        read.read_at.is_some() && self.snapshot.as_ref().is_some_and(|last| last.read_at == read.read_at)
+    }
+
+    /// What to show once reading `seq` has ended, and whether that is this reading. `off`: OpenCodex does not run.
+    fn settle(&mut self, seq: u64, force: bool, mut read: HubSnapshot, off: bool, now: Instant) -> (HubSnapshot, bool) {
         if seq <= self.outdated {
             return (self.snapshot.clone().unwrap_or(read), false);
         }
         if force && read.error.is_none() {
             self.outdate_running();
         }
+        if self.is_missed(&read, now) {
+            self.gap.missed(now, off);
+            read.trouble = self.gap.trouble(now);
+        } else {
+            self.gap.ended(now);
+            if !self.is_known(&read) {
+                self.came = Some(now);
+            }
+            read.trouble = read.error.is_some().then_some(Trouble::Error);
+        }
         let snap = read.or_last(self.snapshot.as_ref());
         self.snapshot = Some(snap.clone());
         (snap, true)
+    }
+
+    /// The wait before the next reading that nobody asks for.
+    fn wait(&self, now: Instant) -> Duration {
+        let every = Duration::from_secs(self.config.refresh_interval_sec.max(15));
+        self.gap.wait(now).map_or(every, |wait| wait.min(every))
     }
 }
 
@@ -262,7 +307,7 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
         }
         slots.push(BarSlot { used_percent: used, needs_reauth: blocked == Some(Flag::Reauth), usable_count: usable, brand_rgb: brand_rgb(pid) });
     }
-    let stale = snap.map(|s| s.error.is_some()).unwrap_or(true);
+    let stale = snap.is_none_or(|s| s.trouble.is_some() || (s.error.is_some() && s.providers.is_empty()));
     let img = render_tray_image(&slots, stale);
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let _ = tray.set_icon(Some(img));
@@ -277,8 +322,20 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
     }
 }
 
-/// `force` is a person's refresh (button or tray menu): the Hub reads the providers again first.
-async fn refresh_inner(app: &AppHandle, state: &AppState, force: bool) -> HubSnapshot {
+/// `force` is a person's refresh (button or tray menu): the Hub reads the providers again first. While the Hub is out
+/// of reach the reading is tried again for `patience`; only the reading, never what a person changed before it.
+async fn refresh_inner(app: &AppHandle, state: &AppState, force: bool, patience: Duration) -> HubSnapshot {
+    let begun = Instant::now();
+    loop {
+        let snap = read_once(app, state, force).await;
+        if !snap.is_missed() || begun.elapsed() + PRESS_RETRY > patience {
+            return snap;
+        }
+        tokio::time::sleep(PRESS_RETRY).await;
+    }
+}
+
+async fn read_once(app: &AppHandle, state: &AppState, force: bool) -> HubSnapshot {
     let (cfg, creds, seq) = {
         let mut guard = state.lock().await;
         if guard.creds.is_none() {
@@ -288,11 +345,14 @@ async fn refresh_inner(app: &AppHandle, state: &AppState, force: bool) -> HubSna
         (guard.config.clone(), guard.creds.clone(), guard.started)
     };
     let read = fetch_hub_snapshot(&cfg, creds.as_ref(), force).await;
-    let (snap, shown) = state.lock().await.settle(seq, force, read);
+    let missed = state.lock().await.is_missed(&read, Instant::now());
+    let off = missed && hub::opencodex_is_off(&cfg).await;
+    let (snap, shown) = state.lock().await.settle(seq, force, read, off, Instant::now());
     if shown {
         update_tray(app, &cfg, Some(&snap));
         let _ = app.emit("snapshot-updated", &snap);
     }
+    READING_ENDED.notify_one();
     snap
 }
 
@@ -319,7 +379,7 @@ async fn reload_config_and_refresh(
         }
     }
     let snap = if creds.is_some() {
-        Some(refresh_inner(&app, &state, false).await)
+        Some(refresh_inner(&app, &state, false, Duration::ZERO).await)
     } else {
         None
     };
@@ -350,7 +410,7 @@ async fn get_state(state: State<'_, AppState>) -> Result<serde_json::Value, Stri
 
 #[tauri::command]
 async fn refresh_now(app: AppHandle, state: State<'_, AppState>) -> Result<HubSnapshot, String> {
-    Ok(refresh_inner(&app, &state, true).await)
+    Ok(refresh_inner(&app, &state, true, PATIENCE).await)
 }
 
 async fn hub_access(state: &AppState) -> Result<(AppConfig, ResolvedCreds), String> {
@@ -372,7 +432,7 @@ async fn switch_account(
     let (cfg, creds) = hub_access(&state).await?;
     switch_hub_account(&cfg, &creds, &provider, &id_suffix).await?;
     state.lock().await.outdate_running();
-    let snap = refresh_inner(&app, &state, false).await;
+    let snap = refresh_inner(&app, &state, false, PATIENCE).await;
     // Read back: only what the Hub now names as active counts as switched.
     let active = snap.providers.get(&provider).is_some_and(|accs| accs.iter().any(|a| a.active && a.id_suffix == id_suffix));
     if snap.error.is_none() && !active {
@@ -388,7 +448,7 @@ async fn change_model_map(app: AppHandle, state: State<'_, AppState>, wish: MapW
     let changed = hub::change_model_map(&cfg, &creds, &wish).await;
     // Read again after a refusal too: it says that somebody else changed the map.
     state.lock().await.outdate_running();
-    let snap = refresh_inner(&app, &state, false).await;
+    let snap = refresh_inner(&app, &state, false, if changed.is_ok() { PATIENCE } else { Duration::ZERO }).await;
     changed.map(|()| snap)
 }
 
@@ -415,7 +475,24 @@ async fn update_config(
             let _ = tray.set_menu(Some(menu));
         }
     }
-    Ok(refresh_inner(&app, &state, false).await)
+    Ok(refresh_inner(&app, &state, false, Duration::ZERO).await)
+}
+
+fn ends_file() -> std::path::PathBuf {
+    hub::config_path().with_file_name("ends.json")
+}
+
+/// When the subscriptions end, as entered here.
+#[tauri::command]
+async fn subscription_ends() -> Result<Ends, String> {
+    ends::read(&ends_file())
+}
+
+#[tauri::command]
+async fn change_subscription_end(state: State<'_, AppState>, own_id: String, change: ends::Change) -> Result<Ends, String> {
+    // One change after the other: each writes the whole file.
+    let _changing = state.lock().await;
+    ends::change(&ends_file(), &own_id, change, chrono::Local::now().date_naive())
 }
 
 // Claude Code and Codex run on a computer: a phone has neither, and the window leaves their tab out.
@@ -707,6 +784,8 @@ pub fn run() {
         snapshot: None,
         started: 0,
         outdated: 0,
+        gap: Gap::default(),
+        came: None,
     }));
 
     let shared_setup = shared.clone();
@@ -728,6 +807,8 @@ pub fn run() {
             client_states,
             change_client,
             change_model_map,
+            subscription_ends,
+            change_subscription_end,
         ]);
 
     #[cfg(desktop)]
@@ -809,7 +890,7 @@ pub fn run() {
                             let app_h = app.clone();
                             let st = state_menu.clone();
                             tauri::async_runtime::spawn(async move {
-                                refresh_inner(&app_h, &st, true).await;
+                                refresh_inner(&app_h, &st, true, PATIENCE).await;
                             });
                         }
                         #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
@@ -864,14 +945,12 @@ pub fn run() {
             let app_bg = app.handle().clone();
             let st_bg = shared_setup.clone();
             tauri::async_runtime::spawn(async move {
-                refresh_inner(&app_bg, &st_bg, false).await;
+                read_once(&app_bg, &st_bg, false).await;
                 loop {
-                    let secs = {
-                        let guard = st_bg.lock().await;
-                        guard.config.refresh_interval_sec.max(15)
-                    };
-                    tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
-                    refresh_inner(&app_bg, &st_bg, false).await;
+                    let wait = st_bg.lock().await.wait(Instant::now());
+                    if tokio::time::timeout(wait, READING_ENDED.notified()).await.is_err() {
+                        read_once(&app_bg, &st_bg, false).await;
+                    }
                 }
             });
 
@@ -886,24 +965,17 @@ mod reading_tests {
     use super::*;
 
     fn read(at: &str, error: Option<&str>) -> HubSnapshot {
-        HubSnapshot {
-            fetched_at: at.into(),
-            auth_source: "manual".into(),
-            providers: Default::default(),
-            out: Default::default(),
-            beside: Default::default(),
-            error: error.map(str::to_string),
-        }
+        HubSnapshot { fetched_at: at.into(), error: error.map(str::to_string), ..Default::default() }
     }
 
     /// Lets the readings end in the given order; each is (number, forced, time, error). Says what is shown after each.
     fn shown(state: &mut SharedState, ends: &[(u64, bool, &str, Option<&str>)]) -> Vec<String> {
-        let settle = |&(seq, force, at, error): &(u64, bool, &str, Option<&str>)| state.settle(seq, force, read(at, error)).0.fetched_at;
+        let settle = |&(seq, force, at, error): &(u64, bool, &str, Option<&str>)| state.settle(seq, force, read(at, error), false, Instant::now()).0.fetched_at;
         ends.iter().map(settle).collect()
     }
 
     fn state(started: u64) -> SharedState {
-        SharedState { config: AppConfig::default(), creds: None, snapshot: None, started, outdated: 0 }
+        SharedState { config: AppConfig::default(), creds: None, snapshot: None, started, outdated: 0, gap: Gap::default(), came: None }
     }
 
     #[test]
@@ -920,9 +992,46 @@ mod reading_tests {
     fn a_reading_from_before_a_switch_or_of_another_hub_is_not_kept() {
         let mut state = state(2);
         state.outdate_running();
-        let (_, kept) = state.settle(2, true, read("before", None));
+        let (_, kept) = state.settle(2, true, read("before", None), false, Instant::now());
         assert!(!kept && state.snapshot.is_none());
         state.started += 1;
-        assert!(state.settle(3, false, read("after", None)).1);
+        assert!(state.settle(3, false, read("after", None), false, Instant::now()).1);
+    }
+
+    #[test]
+    fn a_gap_keeps_the_last_values_and_says_so_late_while_a_refused_key_is_said_at_once() {
+        let start = Instant::now();
+        let mut state = state(0);
+        let mut seen = |secs, error, off| {
+            state.started += 1;
+            let now = start + Duration::from_secs(secs);
+            let snap = state.settle(state.started, false, read(&format!("at {secs}"), error), off, now).0;
+            (snap.fetched_at, snap.trouble, state.wait(now).as_secs())
+        };
+        assert_eq!(seen(0, None, false), ("at 0".into(), None, 60));
+        assert_eq!(seen(60, Some("err:http:502"), false), ("at 0".into(), None, 5));
+        assert_eq!(seen(65, Some("err:connect:refused"), false), ("at 0".into(), None, 10));
+        assert_eq!(seen(185, Some("err:http:503"), false), ("at 0".into(), Some(Trouble::Late), 30));
+        assert_eq!(seen(215, None, false), ("at 215".into(), None, 60));
+        assert_eq!(seen(275, Some("err:http:401"), false), ("at 215".into(), Some(Trouble::Error), 60));
+        assert_eq!(seen(335, Some("err:http:502"), true), ("at 215".into(), None, 5));
+        assert_eq!(seen(400, Some("err:http:502"), true), ("at 215".into(), Some(Trouble::Off), 30));
+    }
+
+    #[test]
+    fn a_document_the_reader_still_hands_on_after_its_time_is_no_new_answer() {
+        let start = Instant::now();
+        let mut state = state(0);
+        let mut seen = |secs, read_at| {
+            state.started += 1;
+            let now = start + Duration::from_secs(secs);
+            let snap = state.settle(state.started, false, HubSnapshot { read_at: Some(read_at), ..read("", None) }, true, now).0;
+            (snap.trouble, state.wait(now).as_secs())
+        };
+        assert_eq!(seen(0, 1), (None, 60));
+        assert_eq!(seen(30, 1), (None, 60));
+        assert_eq!(seen(60, 1), (None, 5));
+        assert_eq!(seen(125, 1), (Some(Trouble::Off), 30));
+        assert_eq!(seen(155, 2), (None, 60));
     }
 }

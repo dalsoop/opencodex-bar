@@ -11,6 +11,8 @@ export interface ProviderDef {
   readonly title?: string;
   readonly color: string;
   readonly sample: readonly [usable: number, usedPercent: number];
+  /** Where a subscriber sees and changes the plan, as the provider's own help names it. */
+  readonly planPage?: string;
 }
 
 export interface CustomWindow {
@@ -78,9 +80,13 @@ export type AccountFlag =
 
 export interface HubAccount {
   idSuffix?: string | null;
+  /** This app's own name for the account, the same after a new sign-in. */
+  ownId?: string;
   label?: string | null;
   email?: string | null;
   plan?: string | null;
+  /** When the Hub read the plan, by when it reads it again, and whether it may have changed since (ms since epoch). */
+  planCheck?: { at?: number | null; nextBy?: number | null; mayHaveChanged?: boolean } | null;
   active?: boolean;
   paused?: boolean;
   /** Why the Hub could not read the quota the last time. */
@@ -112,7 +118,10 @@ export interface ProviderOut {
 export interface HubSnapshot {
   fetchedAt?: string | null;
   authSource?: string | null;
+  /** Why the last reading failed. The values are those of the one before. */
   error?: string | null;
+  /** What to say about that: nothing at first, `late` after minutes without accounts, `off` when opencodex does not run. */
+  trouble?: "error" | "late" | "off" | null;
   providers?: Partial<Record<ProviderId, HubAccount[]>> | null;
   out?: Partial<Record<ProviderId, ProviderOut>> | null;
   /** The models each program can ask the Hub for. */
@@ -182,6 +191,10 @@ export interface ClientState {
 }
 
 export type ClientWish = { route: Route } | { model: string } | "undo";
+
+/** The last day of subscriptions ("2027-01-27") by `HubAccount.ownId`, as entered here. */
+export type Ends = Record<string, string>;
+export type EndWish = { set: string } | "extend" | "clear";
 
 export interface AppConfig {
   hubBase: string;
