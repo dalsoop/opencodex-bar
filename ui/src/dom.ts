@@ -19,10 +19,10 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   const node = document.createElement(tag);
   if (className) node.className = className;
   // WebKit breaks a line inside "12:49" and "gpt-6.3" and after "(" and "/", also with `word-break: keep-all`: such a
-  // word stays whole.
+  // word stays whole. A web address in the sentence of a provider can be longer than the line and may break.
   text?.split(/(\S*[:(]\d\S*|\/[a-z]\S*|[a-z]+-\S*\d\S*)/).forEach((part, i) => {
     const whole = Object.assign(document.createElement("span"), { className: "whole", textContent: part });
-    node.append(i % 2 ? whole : part);
+    node.append(i % 2 && part.length <= 40 ? whole : part);
   });
   return node;
 }

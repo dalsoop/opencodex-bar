@@ -60,10 +60,11 @@ export function accountState(account: HubAccount): AccountState {
       const others = refused?.passes
         ? t("state.refusedOthersPass", { model: familyName(refused.passes) })
         : t("state.refusedOthersUnknown");
+      const says = refused?.says?.trim() ?? "";
       return {
         ...state,
         word: t("state.refused"),
-        why: `${t("state.refusedWhy", { model, since: clock(refused?.since ?? 0) })} ${others}`,
+        why: `${t(says ? "state.refusedSays" : "state.refusedWhy", { model, since: clock(refused?.since ?? 0), says })} ${others}`,
       };
     }
     case "paused": {

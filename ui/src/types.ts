@@ -93,7 +93,8 @@ export interface HubAccount {
   /** When a used-up account may go on (ms since epoch), as far as that is known. */
   backAt?: number | null;
   /** The provider refuses this account's requests for a model family since then; `passes` went through later. */
-  refused?: { model: string; since: number; passes?: string | null } | null;
+  /** `says` is the provider's own sentence for it, where the Hub knows one. */
+  refused?: { model: string; since: number; passes?: string | null; says?: string | null } | null;
   tickets?: Tickets | null;
   hub?: HubRow | null;
 }

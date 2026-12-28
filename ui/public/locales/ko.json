@@ -34,6 +34,7 @@
   "way.open": "opencodex 열기 ↗",
   "state.refused": "요청 거부됨",
   "state.refusedWhy": "{since}부터 제공자가 {model} 요청을 거부합니다. 언제 풀리는지는 알려주지 않습니다.",
+  "state.refusedSays": "{since}부터 제공자가 {model} 요청을 거부합니다: “{says}”",
   "state.refusedOthersPass": "{model} 요청은 통과합니다.",
   "state.refusedOthersUnknown": "다른 모델은 확인되지 않았습니다.",
   "state.autoPaused": "자동으로 멈춤",

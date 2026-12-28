@@ -158,7 +158,7 @@ Every field of the answer reaches the window except the ids and secrets; `ui/tes
 | Field of an account | What the app shows |
 | --- | --- |
 | `quotaFailure` | Why the Hub could not read the quota the last time (`rate_limited`, `timeout`, …). The numbers turn pale and carry the time of their reading (`quota.updatedAt`). |
-| `refused` | `{ "model", "since", "last", "passes" }`: the provider refuses requests of this account whatever its quota says. `passes` names a model that still goes through. |
+| `refused` | `{ "model", "since", "last", "passes", "says" }`: the provider refuses requests of this account whatever its quota says. `passes` names a model that still goes through. `says` is the provider's own sentence, shown as it is; without names, addresses and ids. |
 | `tickets` | `{ "state": "read" \| "failed", "items": [{ "name", "left", "endsAt", "clears", "usableNow" }] }`: reset tickets by name, with their expiry and what they reset. "None" and "could not be read" are told apart. |
 | `hub` | OpenCodex's own row of the account: the end of a cooldown (`health.until`) and why it was paused (`pauseDetails`). |
 

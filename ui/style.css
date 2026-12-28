@@ -277,7 +277,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .coupons.have { color: var(--t1); font-weight: 600; }
 .coupons > span { flex: 1; min-width: 0; }
 .coupons svg { flex: none; width: 12px; height: 12px; margin-top: 1.5px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
-.card-why { margin-top: 9px; font-size: 11px; color: var(--t2); word-break: keep-all; }
+.card-why { margin-top: 9px; font-size: 11px; color: var(--t2); word-break: keep-all; overflow-wrap: anywhere; }
 .card-why.bad { color: var(--bad); }
 .card-note { margin-top: 8px; font-size: 10.5px; color: var(--t3); word-break: keep-all; }
 .way { flex: none; font-size: inherit; font-weight: 600; color: var(--accent); white-space: nowrap; border-radius: 3px; }

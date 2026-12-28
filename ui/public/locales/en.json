@@ -34,6 +34,7 @@
   "way.open": "Open opencodex ↗",
   "state.refused": "Requests refused",
   "state.refusedWhy": "The provider has refused {model} requests since {since}, and does not say until when.",
+  "state.refusedSays": "The provider has refused {model} requests since {since}: “{says}”",
   "state.refusedOthersPass": "{model} requests go through.",
   "state.refusedOthersUnknown": "Not known for other models.",
   "state.autoPaused": "Paused automatically",

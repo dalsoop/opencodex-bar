@@ -63,7 +63,7 @@ export function t(key: string, vars?: Record<string, string | number>): string {
   let msg = dict[key] ?? LOCALE_CACHE.en?.[key] ?? key;
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
-      msg = msg.replaceAll(`{${k}}`, String(v));
+      msg = msg.replaceAll(`{${k}}`, () => String(v));
     }
   }
   // A name decides the Korean particle after it. Read aloud, only 0, 3 and 6 among the ends of model names take "으로".

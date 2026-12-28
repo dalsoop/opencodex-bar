@@ -45,6 +45,12 @@ test("a refused account says which model since when, and what is known of others
   expect(refused("haiku").why).toEndWith("Haiku 요청은 통과합니다.");
 });
 
+test("the provider's own sentence for a refusal stands in place of our not knowing until when", () => {
+  const says = "This model is <b>unavailable</b> for $& until 18:00.";
+  const { why } = accountState(account("refused", { refused: { model: "opus", since: at(12, 7), passes: "haiku", says } }));
+  expect(why).toBe(`12:07부터 제공자가 Opus 요청을 거부합니다: “${says}” Haiku 요청은 통과합니다.`);
+});
+
 test("a pause by opencodex itself is told apart from one by hand, both with the way to resume", () => {
   const auto = account("paused", { hub: { pauseDetails: { reason: "organization_disabled", pausedAt: at(13, 50) } } });
   expect(accountState(auto)).toMatchObject({
