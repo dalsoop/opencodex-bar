@@ -19,6 +19,12 @@ export interface Host {
   openAccountsPage(provider: ProviderId): void;
   openModelsPage(): void;
   switchAccount(provider: ProviderId, account: HubAccount, name: string): Promise<void>;
+  /** Makes one change of the accounts at a time; the footer says `done`, or why not. */
+  changeAccounts(change: () => Promise<HubSnapshot>, done: string): Promise<void>;
+  /** Signs an account in again, on the accounts tab, where its line says how that stands. */
+  signIn(provider: ProviderId, account: HubAccount): void;
+  /** What the footer says until the next reading. */
+  say(text: string): void;
 }
 
 /** One change at a time, in whichever tab it was asked for. */

@@ -1,3 +1,4 @@
+import { accountActs, pause } from "./accountActs";
 import { renderCoupons, ticketCount } from "./couponPane";
 import { ticketLines } from "./coupons";
 import { TICKET_SVG, bar, byId, el, providerIcon, redraw, tabStop } from "./dom";
@@ -15,17 +16,20 @@ import {
   resolveProviders,
 } from "./providers";
 import { isListLate, leaveModels, modelsMark, readModels, renderModels } from "./modelPane";
-import { forgetProblem, type Host } from "./parts";
+import { button, forgetProblem, type Host } from "./parts";
 import { isEnteringPlanDate, planDateLine } from "./planDateLine";
 import { planDateMark, planDateOf, planDateText, readPlanDates } from "./planDates";
 import { askOwn, leavePrograms, programs, programsMark, readPrograms, renderProgramRail, renderPrograms } from "./programs";
+import { focusCode, forgetFailedSignIns, isSigningIn, signIn, signInLine } from "./signIn";
 import {
   accountState,
+  can,
   canSwitchTo,
   gapLine,
   isBlocked,
   isOldReading,
   isUnread,
+  mayBePaid,
   needsPerson,
   providerNotice,
   readingNote,
@@ -59,7 +63,8 @@ let currentSnapshot: HubSnapshot | null = null;
 type Tab = "accounts" | "programs" | "models" | "coupons";
 let tab: Tab = "accounts";
 let settingsOpen = false;
-let switching = false;
+/** What the footer says while a change of the accounts runs; empty while none does. */
+let changing = "";
 /** What the last refresh or switch brought, shown in the footer until the next reading. */
 let notice = "";
 /** Provider shown in the detail pane. Set by a rail click, or latched from the first real snapshot. */
@@ -166,24 +171,28 @@ function renderRail(ordered: readonly ProviderDef[], selected: ProviderDef | und
   }
 }
 
-async function doSwitch(prov: ProviderId, account: HubAccount, name: string): Promise<void> {
-  if (switching) return;
-  switching = true;
+async function changeAccounts(change: () => Promise<HubSnapshot>, done: string, running = t("act.changing")): Promise<void> {
+  if (changing) return;
+  changing = running;
   notice = "";
   renderMain();
   try {
-    currentSnapshot = await switchAccount(prov, account.idSuffix ?? "");
-    notice = t(currentSnapshot.error ? "notice.switchedUnread" : "notice.switched", { name });
+    currentSnapshot = await change();
+    notice = currentSnapshot.error ? t("notice.changedUnread") : done;
   } catch (e) {
     notice = translateBackendError(e);
   }
-  switching = false;
+  changing = "";
   renderMain();
 }
 
+function doSwitch(prov: ProviderId, account: HubAccount, name: string): Promise<void> {
+  return changeAccounts(() => switchAccount(prov, account.idSuffix ?? ""), t("notice.switched", { name }), t("pws.accountSwitching"));
+}
+
 /**
- * That provider's accounts on opencodex's own page, in the app's dashboard window. Signing in, resuming and using a
- * reset ticket stay there: it asks the person signed in there to confirm.
+ * That provider's accounts on opencodex's own page, in the app's dashboard window. Using a reset ticket and removing an
+ * account stay there: it asks the person signed in there to confirm.
  */
 function openAccountsPage(provider: ProviderId): void {
   const route = `providers?${new URLSearchParams({ provider, tab: "accounts" })}`;
@@ -238,12 +247,21 @@ function accountDetail(account: HubAccount, prov: ProviderDef, key: string): HTM
   if (why) {
     const said = el("p", "note", why);
     said.title = account.hub?.pauseEvidence?.message ?? "";
-    said.append(" ", wayButton(way, prov.id));
+    if (!ownWay(account)) said.append(" ", wayButton(way, prov.id));
     parts.push(said);
   }
   const note = readingNote(account);
   parts.push(windowGrid(account, prov.id), ...ticketRows(account, prov.id), note ? el("p", "note", note) : null, ...planDateLine(account, prov.id, key, renderMain));
+  parts.push(...accountActs(host, prov.id, account, key, accountsOf(prov.id)));
   return parts.filter((part) => part !== null);
+}
+
+/** What helps an account that waits for a person, where this window can do it. */
+function ownWay(account: HubAccount): { label: string; stays: boolean; act: (provider: ProviderId) => void } | null {
+  if (account.flag === "reauth" && can(account, "signIn")) return { label: t("act.signIn"), stays: true, act: (provider) => void signIn(host, provider, account) };
+  if (account.flag === "paused" && can(account, "pause")) return { label: t("act.resume"), stays: false, act: (provider) => void pause(host, provider, account, false) };
+  if (mayBePaid(account)) return { label: t("act.refresh"), stays: true, act: () => byId<HTMLButtonElement>("btn-refresh").click() };
+  return null;
 }
 
 const rowKey = (prov: ProviderId, account: HubAccount): string => `${prov}-${account.idSuffix ?? account.ordinal}`;
@@ -280,7 +298,13 @@ function accountRow(account: HubAccount, prov: ProviderDef, several: boolean): H
   open.setAttribute("aria-label", [turn, name, date && due ? planDateText(date) : "", plan, said, left && t("quota.resetsIn", { time: left })].filter(Boolean).join(", "));
   row.append(open);
 
-  if (needsPerson(account)) {
+  const own = ownWay(account);
+  if (isSigningIn(prov.id, account)) {
+    // The line under it says how that stands.
+  } else if (own) {
+    const go = button(own.stays ? "go stays" : "go", own.label, `${key}-go`, () => own.act(prov.id));
+    row.append(go);
+  } else if (needsPerson(account)) {
     const way = wayButton(accountState(account).way, prov.id);
     way.classList.add("go");
     row.append(way);
@@ -288,7 +312,7 @@ function accountRow(account: HubAccount, prov: ProviderDef, several: boolean): H
     const go = el("button", "go", t("action.switch"));
     go.type = "button";
     go.title = t("prov.accountSwitchTitle");
-    go.disabled = switching;
+    go.disabled = Boolean(changing);
     go.onclick = () => void doSwitch(prov.id, account, name);
     row.append(go);
   }
@@ -369,14 +393,25 @@ function drawDetail(root: HTMLElement, prov: ProviderDef | undefined): void {
   if (!accs.length) {
     const missing = isUnread(currentSnapshot) ? "pws.accountsLoading" : hasHubData() ? "pws.noAccounts" : "pws.accountsLoadFailed";
     // The line above says it already.
-    if (!said || hasHubData()) root.append(el("div", "empty", t(missing)));
+    if (!said || hasHubData()) root.append(el("div", "empty", t(missing)), ...addLine(prov));
     return;
   }
   const line = currentSnapshot && providerNotice(prov, currentSnapshot, accs);
   if (line) root.append(banner(line));
   const list = el("div", "rows");
-  list.append(...accs.map((account) => accountRow(account, prov, accs.length > 1)));
-  root.append(list);
+  for (const account of accs) {
+    const signingIn = signInLine(host, prov.id, account);
+    list.append(accountRow(account, prov, accs.length > 1), ...(signingIn ? [signingIn] : []));
+  }
+  root.append(list, ...addLine(prov));
+}
+
+/** The way to one more account, or how far that has come. */
+function addLine(prov: ProviderDef): HTMLElement[] {
+  if (!currentSnapshot?.signsIn?.includes(prov.id)) return [];
+  const signingIn = signInLine(host, prov.id, null);
+  const add = isSigningIn(prov.id, null) ? null : button("way plain add", t("act.add"), `add-${prov.id}`, () => void signIn(host, prov.id, null));
+  return [signingIn, add].filter((part) => part !== null);
 }
 
 const host: Host = {
@@ -393,6 +428,14 @@ const host: Host = {
   openAccountsPage,
   openModelsPage: () => void openDashboard(`${hubBaseUrl()}/#models`).catch(() => {}),
   switchAccount: doSwitch,
+  changeAccounts,
+  signIn: (provider, account) => {
+    selectProvider(provider);
+    void signIn(host, provider, account);
+  },
+  say: (text) => {
+    notice = text;
+  },
 };
 
 function showTab(next: Tab): void {
@@ -402,6 +445,7 @@ function showTab(next: Tab): void {
   leavePrograms();
   leaveModels();
   forgetProblem();
+  forgetFailedSignIns();
   renderMain();
   if (next === "models") void rereadModels();
 }
@@ -469,7 +513,7 @@ function renderMain(): void {
   const time = readAt?.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit", hour12: false });
   const status = byId<HTMLElement>("footer-status");
   const read = time ? t("quotaSummary.updated", { time }) : "";
-  status.textContent = switching ? t("pws.accountSwitching") : notice || read;
+  status.textContent = changing || notice || read;
   status.title = notice || readAt?.toLocaleString(getLocale()) || "";
   byId<HTMLElement>("auth-source-badge").textContent =
     currentSnapshot?.authSource || t("settings.authAuto");
@@ -621,6 +665,7 @@ async function init(): Promise<void> {
   });
   // The window comes to the front each time it is opened.
   window.addEventListener("focus", () => {
+    focusCode();
     void rereadHere();
     if (tab === "models") void rereadModels();
   });

@@ -71,6 +71,8 @@ function follow(host: Host, way: Way): void {
       return host.showCoupons();
     case "account":
       return void host.switchAccount(way.provider, way.account, way.name);
+    case "signIn":
+      return host.signIn(way.provider, way.account);
     case "page":
       return host.openAccountsPage(way.provider);
   }

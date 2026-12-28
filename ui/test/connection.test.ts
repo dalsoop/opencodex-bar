@@ -74,6 +74,15 @@ test("a refused account blocks the refused family only, and another account is o
   expect(blocked(program({ model: "sonnet" }), snap(refused))).toBeNull();
 });
 
+test("a program whose account lost its sign-in leads to it here, and to opencodex's page where the reader cannot", () => {
+  const ways = (more: Partial<HubAccount>) => blocked(program(), snap([account("a001", "reauth", { active: true, ...more })], { out: {} }))?.ways.map((way) => way.kind);
+  expect(ways({ can: ["signIn"] })).toEqual(["signIn"]);
+  expect(ways({})).toEqual(["page"]);
+  // With nobody left, one that only lacks its sign-in is the way on.
+  const left = snap([account("a001", "reauth", { active: true, can: ["signIn"] }), account("b001", "quotaExhausted")], { out: { anthropic: { usedUp: false } } });
+  expect(blocked(program(), left)?.ways[0]).toMatchObject({ kind: "signIn", label: "다시 로그인", account: { idSuffix: "a001" } });
+});
+
 test("an opencodex that is off stops only the programs that use it, and accounts that do not come stop nobody", () => {
   const without = (trouble: HubSnapshot["trouble"]) => snap([account("a001")], { error: "err:http:502", trouble });
   expect(blocked(program(), without("off"))).toMatchObject({ mark: "꺼짐", title: "opencodex가 꺼져 있습니다", ways: [{ kind: "route" }] });

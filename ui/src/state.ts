@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 import { ago, clock, countdown, displayName, headline, quotaPools, toMs } from "./providers";
-import type { HubAccount, HubSnapshot, ProviderDef, ProviderId, ProviderOut } from "./types";
+import type { AccountAct, HubAccount, HubSnapshot, ProviderDef, ProviderId, ProviderOut } from "./types";
 
 const PAUSE_REASONS: Readonly<Record<string, string>> = {
   organization_disabled: "organizationDisabled",
@@ -28,6 +28,12 @@ export function canSwitchTo(account: HubAccount, several: boolean): boolean {
 
 /** Whether an account comes back only when a person does something. */
 export const needsPerson = ({ flag }: HubAccount): boolean => ["refused", "reauth", "verify", "paused"].includes(flag);
+
+/** Whether the Hub's reader does this with an account for the window. An older reader does not. */
+export const can = (account: HubAccount, act: AccountAct): boolean => Boolean(account.can?.includes(act) && (account.idSuffix ?? "").length >= 4);
+
+/** Blocked at the Hub alone, while no figure of its own is full: a refresh that a person asks for ends that. */
+export const mayBePaid = ({ blockEnded, flag }: HubAccount): boolean => Boolean(blockEnded) && ["rateLimited", "quotaLimited"].includes(flag);
 
 export interface AccountState {
   word: string;
@@ -62,7 +68,7 @@ export function accountState(account: HubAccount): AccountState {
       return { ...state, word: t("state.autoPaused"), why, way: t("way.resume") };
     }
     case "reauth":
-      return { ...state, why: t("state.reauthWhy"), way: t("way.signIn") };
+      return { ...state, word: t("state.reauth"), why: t("state.reauthWhy"), way: t("way.signIn") };
     case "verify":
       return { ...state, why: t("state.verifyWhy") };
     case "rateLimited":
@@ -93,6 +99,7 @@ export function figure(account: HubAccount, provider: ProviderId): string {
 export function rowFigure(account: HubAccount, provider: ProviderId): { said: string; share: boolean; resetAt?: number | null } {
   const lead = headline(account, provider);
   if (!isBlocked(account)) return { said: figure(account, provider), share: true, resetAt: lead?.resetAt };
+  if (mayBePaid(account)) return { said: t("state.paid"), share: false };
   const share = Boolean(account.backAt && lead && lead.used >= 100);
   return { said: share ? t("quota.usedPercent", { pct: 100 }) : accountState(account).word, share, resetAt: account.backAt };
 }

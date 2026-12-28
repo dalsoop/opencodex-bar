@@ -15,8 +15,8 @@ mod tray_icon;
 
 use gap::{Gap, Trouble};
 use hub::{
-    fetch_hub_snapshot, load_config, resolve_creds, save_from_window, switch_hub_account, AppConfig,
-    HubSnapshot, MapWish, ResolvedCreds,
+    fetch_hub_snapshot, load_config, resolve_creds, save_from_window, switch_hub_account, AccountChange, AppConfig,
+    HubSnapshot, MapWish, ResolvedCreds, SignIn,
 };
 #[cfg(desktop)]
 use clients::{Client, ClientState, Clients, Wish};
@@ -276,7 +276,7 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
     let mut out_parts = Vec::new();
     let words = match resolve_lang(&cfg.language) {
         "ko" => TrayWords {
-            used: "{}% 사용", reauth: "재로그인 필요", refused: "요청 거부됨", used_up: "모두 사용함",
+            used: "{}% 사용", reauth: "다시 로그인 필요", refused: "요청 거부됨", used_up: "모두 사용함",
             none: "사용 가능한 계정 없음", first: "가장 빠른 초기화 {}", out: "사용 불가",
         },
         _ => TrayWords {
@@ -443,6 +443,47 @@ async fn switch_account(
     Ok(snap)
 }
 
+/// Pauses an account, lets it go on, or puts it before or after the others.
+#[tauri::command]
+async fn change_account(app: AppHandle, state: State<'_, AppState>, provider: String, id_suffix: String, change: AccountChange) -> Result<HubSnapshot, String> {
+    let (cfg, creds) = hub_access(&state).await?;
+    hub::change_account(&cfg, &creds, &provider, &id_suffix, change).await?;
+    state.lock().await.outdate_running();
+    Ok(refresh_inner(&app, &state, false, PATIENCE).await)
+}
+
+#[tauri::command]
+async fn start_sign_in(state: State<'_, AppState>, provider: String, id_suffix: Option<String>) -> Result<SignIn, String> {
+    let (cfg, creds) = hub_access(&state).await?;
+    hub::start_sign_in(&cfg, &creds, &provider, id_suffix.as_deref()).await
+}
+
+#[tauri::command]
+async fn end_sign_in(state: State<'_, AppState>, id: String, code: Option<String>) -> Result<SignIn, String> {
+    let (cfg, creds) = hub_access(&state).await?;
+    hub::end_sign_in(&cfg, &creds, &id, code.as_deref()).await
+}
+
+const SIGN_IN_POLL: Duration = Duration::from_secs(3);
+
+/// Waits until a sign-in has ended, however it did, and reads the accounts again. The Hub ends one after ten minutes.
+#[tauri::command]
+async fn follow_sign_in(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<serde_json::Value, String> {
+    let ended = loop {
+        tokio::time::sleep(SIGN_IN_POLL).await;
+        let (cfg, creds) = hub_access(&state).await?;
+        match hub::read_sign_in(&cfg, &creds, &id).await {
+            Ok(Some(now)) if now.state != "waiting" => break now,
+            // The Hub's reader started anew. Whether the sign-in went through stands in the accounts.
+            Ok(None) => break SignIn { id, state: "failed".into(), reason: Some("unknown".into()), ..Default::default() },
+            _ => {}
+        }
+    };
+    state.lock().await.outdate_running();
+    let snapshot = refresh_inner(&app, &state, false, PATIENCE).await;
+    Ok(serde_json::json!({ "signIn": ended, "snapshot": snapshot }))
+}
+
 /// Lets another model answer in place of one, for everybody who asks the Hub, or ends that.
 #[tauri::command]
 async fn change_model_map(app: AppHandle, state: State<'_, AppState>, wish: MapWish) -> Result<HubSnapshot, String> {
@@ -595,9 +636,21 @@ async fn open_for_account() -> Result<(), String> {
 #[tauri::command]
 async fn open_for_account(own_id: String, provider: String, address: String, url: String) -> Result<(), String> {
     let kept = hub::config_path().with_file_name("profiles.json");
+    // A page for an account that is being added.
+    let own_id = if own_id.is_empty() { profiles::for_new(&kept, &provider) } else { own_id };
     let name = profiles::visible_name(&provider_display_name(&provider), &address);
     let opened = tauri::async_runtime::spawn_blocking(move || profiles::open(&kept, &own_id, &name, &url));
     opened.await.map_err(|e| e.to_string())?
+}
+
+/// The profile in which an account was added becomes that account's own.
+#[tauri::command]
+async fn keep_profile(provider: String, own_id: String) -> Result<(), String> {
+    #[cfg(desktop)]
+    profiles::keep(&hub::config_path().with_file_name("profiles.json"), &provider, &own_id)?;
+    #[cfg(mobile)]
+    let _ = (provider, own_id);
+    Ok(())
 }
 
 // Single full-screen webview on mobile: the dashboard opens in the system browser.
@@ -836,6 +889,10 @@ pub fn run() {
             reload_config_and_refresh,
             refresh_now,
             switch_account,
+            change_account,
+            start_sign_in,
+            end_sign_in,
+            follow_sign_in,
             update_config,
             toggle_pin,
             resize_popover,
@@ -850,6 +907,7 @@ pub fn run() {
             read_plan_dates,
             change_plan_date,
             open_for_account,
+            keep_profile,
         ]);
 
     #[cfg(desktop)]

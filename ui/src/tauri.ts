@@ -1,4 +1,5 @@
 import type {
+  AccountChange,
   AppConfig,
   ClientId,
   ClientState,
@@ -14,6 +15,7 @@ import type {
   PlanDateWish,
   ProviderId,
   ReloadResponse,
+  SignIn,
 } from "./types";
 
 interface TauriEvent<T> {
@@ -56,6 +58,30 @@ export function togglePin(provider: ProviderId): Promise<AppConfig> {
 
 export function switchAccount(provider: ProviderId, idSuffix: string): Promise<HubSnapshot> {
   return window.__TAURI__.core.invoke<HubSnapshot>("switch_account", { provider, idSuffix });
+}
+
+export function changeAccount(provider: ProviderId, idSuffix: string, change: AccountChange): Promise<HubSnapshot> {
+  return window.__TAURI__.core.invoke<HubSnapshot>("change_account", { provider, idSuffix, change });
+}
+
+/** Without an account the sign-in adds one. */
+export function startSignIn(provider: ProviderId, idSuffix: string | null): Promise<SignIn> {
+  return window.__TAURI__.core.invoke<SignIn>("start_sign_in", { provider, idSuffix });
+}
+
+/** Answers when the sign-in has ended, with the accounts as they are then. */
+export function followSignIn(id: string): Promise<{ signIn: SignIn; snapshot: HubSnapshot }> {
+  return window.__TAURI__.core.invoke("follow_sign_in", { id });
+}
+
+/** Hands over the code that the provider's page showed; without one it gives the sign-in up. */
+export function endSignIn(id: string, code: string | null): Promise<SignIn> {
+  return window.__TAURI__.core.invoke<SignIn>("end_sign_in", { id, code });
+}
+
+/** The browser profile in which an account was added is that account's own from now on. */
+export function keepProfile(provider: ProviderId, ownId: string): Promise<void> {
+  return window.__TAURI__.core.invoke<void>("keep_profile", { provider, ownId });
 }
 
 export function clientStates(): Promise<ClientState[]> {
@@ -112,8 +138,9 @@ export function onSnapshotUpdated(handler: (snapshot: HubSnapshot) => void): Pro
   });
 }
 
-/** Opens a page in the browser profile of the account; where that is not possible, as any other link. */
-export function openForAccount(provider: ProviderId, account: HubAccount, url: string): Promise<void> {
+/** Opens a page in the browser profile of the account; where that is not possible, as any other link. One that is not
+ * there yet has no `ownId`, and gets a profile that waits for it. */
+export function openForAccount(provider: ProviderId, account: Pick<HubAccount, "ownId" | "email" | "label">, url: string): Promise<void> {
   const args = { ownId: account.ownId ?? "", provider, address: account.email ?? account.label ?? "", url };
   return window.__TAURI__.core.invoke<void>("open_for_account", args).catch(() => openExternalUrl(url));
 }

@@ -1,7 +1,7 @@
 //! A browser profile of its own for each account, so that a provider's page shows the account it was opened for. The
 //! person signs in there once. This app opens the page and neither reads nor keeps anything of that sign-in.
 
-use crate::file;
+use crate::{file, hub};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fs;
@@ -22,7 +22,7 @@ pub fn open(kept: &Path, own_id: &str, name: &str, url: &str) -> Result<(), Stri
     let browser = installed().ok_or("err:profile:no_browser")?;
     let profile = match browser.helper() {
         Some(helper) => named(&helper, kept, own_id, name),
-        None => folder(own_id),
+        None => read(kept).remove(own_id).unwrap_or_else(|| folder(own_id)),
     };
     browser.open(&profile, url).map_err(|e| format!("err:profile:{}", e.kind()))
 }
@@ -30,6 +30,34 @@ pub fn open(kept: &Path, own_id: &str, name: &str, url: &str) -> Result<(), Stri
 /// The profile's folder where the browser takes any name. It makes the profile at the first start with it.
 fn folder(own_id: &str) -> String {
     format!("OpenCodex Bar {}", &own_id[..8])
+}
+
+/// The name under which the profile stands in which an account of the provider is being added. An attempt that came to
+/// nothing leaves its profile to the next one.
+pub fn for_new(kept: &Path, provider: &str) -> String {
+    let taken = read(kept);
+    let name = |n: usize| hub::own_id(provider, &format!("new {n}"));
+    (0..).map(name).find(|own_id| !taken.values().any(|used| *used == folder(own_id))).unwrap_or_default()
+}
+
+/// The profile in which an account was added is that account's own from now on.
+pub fn keep(kept: &Path, provider: &str, own_id: &str) -> Result<(), String> {
+    let new = for_new(kept, provider);
+    let mut all = read(kept);
+    let profile = all.remove(&new).unwrap_or_else(|| folder(&new));
+    all.insert(own_id.to_string(), profile);
+    write(kept, &all)
+}
+
+fn read(kept: &Path) -> BTreeMap<String, String> {
+    fs::read_to_string(kept).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn write(kept: &Path, all: &BTreeMap<String, String>) -> Result<(), String> {
+    if let Some(parent) = kept.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    file::replace(kept, &serde_json::to_string_pretty(all).unwrap_or_default()).map_err(|e| e.to_string())
 }
 
 /// What the person reads in the browser: the provider and the address, never whole.
@@ -44,16 +72,13 @@ pub fn visible_name(provider: &str, address: &str) -> String {
 /// ego lite numbers its profiles itself and gives them the name one asks for, so the number is kept. A profile the
 /// person has removed is made again.
 fn named(helper: &Path, kept: &Path, own_id: &str, name: &str) -> String {
-    let mut all: BTreeMap<String, String> = fs::read_to_string(kept).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let mut all = read(kept);
     let known = all.get(own_id).cloned().unwrap_or_default();
     // The functions are ego lite's own but stand in none of its guides: without them its start option makes the profile.
     let id = ask(helper, &script(&known, name)).unwrap_or(if known.is_empty() { folder(own_id) } else { known.clone() });
     if id != known {
         all.insert(own_id.to_string(), id.clone());
-        if let Some(parent) = kept.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let _ = file::replace(kept, &serde_json::to_string_pretty(&all).unwrap_or_default());
+        let _ = write(kept, &all);
     }
     id
 }
@@ -176,6 +201,25 @@ mod tests {
         for (id, url) in [("0123456789ab", "file:///etc/hosts"), ("0123456789ab", "--no-sandbox"), ("../../x-0", "https://example.com"), ("", "https://example.com")] {
             assert_eq!(open(kept, id, "n", url), Err("err:profile:not_an_account_page".into()), "{id} {url}");
         }
+    }
+
+    #[test]
+    fn the_profile_of_an_added_account_becomes_its_own_and_the_next_one_gets_another() {
+        let kept = std::env::temp_dir().join(format!("opencodex-bar-added-{}.json", std::process::id()));
+        let first = for_new(&kept, "anthropic");
+        assert_ne!(first, for_new(&kept, "xai"));
+        // A browser that takes any name as a profile: the name itself is the profile.
+        keep(&kept, "anthropic", "0123456789ab").unwrap();
+        assert_eq!(read(&kept)["0123456789ab"], folder(&first));
+        assert_ne!(for_new(&kept, "anthropic"), first);
+        // ego lite: the number it gave is kept under the name of the attempt.
+        let next = for_new(&kept, "anthropic");
+        let mut all = read(&kept);
+        all.insert(next.clone(), "Profile 7".into());
+        write(&kept, &all).unwrap();
+        keep(&kept, "anthropic", "ba9876543210").unwrap();
+        assert_eq!((read(&kept).get("ba9876543210").cloned(), read(&kept).get(&next)), (Some("Profile 7".into()), None));
+        fs::remove_file(&kept).unwrap();
     }
 
     /// A stand-in for ego lite's helper: it says the profile whose number stands in the file `n`, and counts.

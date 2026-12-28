@@ -220,6 +220,9 @@ pub struct Beside {
     /// The models the Hub answers in place of others, for everybody who asks it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_map: Option<serde_json::Value>,
+    /// The providers of which an account can be added from here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signs_in: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -446,7 +449,7 @@ pub fn resolve_creds(cfg: &AppConfig) -> Option<ResolvedCreds> {
     try_sops_creds(cfg)
 }
 
-fn own_id(provider: &str, id: &str) -> String {
+pub fn own_id(provider: &str, id: &str) -> String {
     if id.is_empty() {
         return String::new();
     }
@@ -539,8 +542,8 @@ struct RawHubResponse {
 /// Longer than the Hub gives a provider that does not answer: the accounts must show then too.
 const HUB_TIMEOUT: Duration = Duration::from_secs(25);
 
-/// The Hub writes its model lists anew after a switch, and its reader waits a minute for that.
-const SWITCH_TIMEOUT: Duration = Duration::from_secs(90);
+/// The Hub writes its model lists anew after a switch, or hands a code to the provider, and its reader waits a minute for that.
+const CHANGE_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// Address of the accounts read. `force` asks the Hub to read the providers again instead of
 /// answering from what it holds; only a person's refresh sends it, never the poll.
@@ -617,16 +620,16 @@ pub async fn fetch_hub_snapshot(
 }
 
 /// Asks the Hub's reader for a change; a refusal is `<what>:<status>:<the reader's word for it>`.
-async fn ask_hub(cfg: &AppConfig, creds: &ResolvedCreds, path: &str, body: serde_json::Value, what: &str) -> Result<(), String> {
+async fn ask_hub(cfg: &AppConfig, creds: &ResolvedCreds, path: &str, body: serde_json::Value, what: &str) -> Result<serde_json::Value, String> {
     let url = format!("{}{}", hub_accounts_url(&cfg.hub_base, false), path);
-    let req = hub_request(creds, reqwest::Method::POST, &url)?.json(&body);
-    let resp = req.send().await.map_err(|e| e.to_string())?;
+    let req = hub_request(creds, reqwest::Method::POST, &url)?.timeout(CHANGE_TIMEOUT).json(&body);
+    let resp = req.send().await.map_err(|e| format!("err:connect:{e}"))?;
     let status = resp.status();
+    let body: serde_json::Value = resp.json().await.unwrap_or_default();
     if !status.is_success() {
-        let body: serde_json::Value = resp.json().await.unwrap_or_default();
         return Err(format!("{}:{}:{}", what, status.as_u16(), body["error"].as_str().unwrap_or_default()));
     }
-    Ok(())
+    Ok(body)
 }
 
 pub async fn switch_hub_account(
@@ -636,7 +639,72 @@ pub async fn switch_hub_account(
     id_suffix: &str,
 ) -> Result<(), String> {
     let body = serde_json::json!({ "provider": provider, "idSuffix": id_suffix });
-    ask_hub(cfg, creds, "/switch", body, "err:switch_failed").await
+    ask_hub(cfg, creds, "/switch", body, "err:switch_failed").await.map(drop)
+}
+
+/// What opencodex's accounts page offers for one account beside the switch.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AccountChange {
+    Pause(bool),
+    /// 1 before the others, 0 as they come, -1 after them.
+    Order(i8),
+}
+
+pub async fn change_account(cfg: &AppConfig, creds: &ResolvedCreds, provider: &str, id_suffix: &str, change: AccountChange) -> Result<(), String> {
+    let (path, field, value) = match change {
+        AccountChange::Pause(paused) => ("/pause", "paused", serde_json::json!(paused)),
+        AccountChange::Order(order) => ("/order", "order", serde_json::json!(order)),
+    };
+    let body = serde_json::json!({ "provider": provider, "idSuffix": id_suffix, field: value });
+    ask_hub(cfg, creds, path, body, "err:account").await.map(drop)
+}
+
+/// A sign-in that the Hub began and whose page the person opens here. The Hub keeps the token; `code` is one to type on that
+/// page, or none where the page shows one to paste here (`pastes`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignIn {
+    pub id: String,
+    /// `waiting`, `done` or `failed`.
+    pub state: String,
+    pub reason: Option<String>,
+    pub url: Option<String>,
+    pub code: Option<String>,
+    #[serde(default)]
+    pub pastes: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SignInAnswer {
+    sign_in: SignIn,
+}
+
+async fn ask_sign_in(cfg: &AppConfig, creds: &ResolvedCreds, step: &str, body: serde_json::Value) -> Result<SignIn, String> {
+    let answer = ask_hub(cfg, creds, &format!("/sign-in{step}"), body, "err:sign_in").await?;
+    serde_json::from_value::<SignInAnswer>(answer).map(|a| a.sign_in).map_err(|e| format!("err:json_parse:{e}"))
+}
+
+/// Without an account of the Hub (`id_suffix`) the sign-in adds one.
+pub async fn start_sign_in(cfg: &AppConfig, creds: &ResolvedCreds, provider: &str, id_suffix: Option<&str>) -> Result<SignIn, String> {
+    ask_sign_in(cfg, creds, "", serde_json::json!({ "provider": provider, "idSuffix": id_suffix })).await
+}
+
+/// Hands over the code that the provider's page showed, or gives the sign-in up.
+pub async fn end_sign_in(cfg: &AppConfig, creds: &ResolvedCreds, id: &str, code: Option<&str>) -> Result<SignIn, String> {
+    let step = if code.is_some() { "/code" } else { "/cancel" };
+    ask_sign_in(cfg, creds, step, serde_json::json!({ "id": id, "code": code })).await
+}
+
+/// How a sign-in stands; `None` when the Hub no longer knows it.
+pub async fn read_sign_in(cfg: &AppConfig, creds: &ResolvedCreds, id: &str) -> Result<Option<SignIn>, String> {
+    let url = format!("{}/sign-in?id={id}", hub_accounts_url(&cfg.hub_base, false));
+    match read_hub::<SignInAnswer>(&url, creds).await {
+        Ok(answer) => Ok(Some(answer.sign_in)),
+        Err(e) if e == "err:http:404" => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// One entry of the Hub's model map, for everybody who asks the Hub.
@@ -650,7 +718,7 @@ pub struct MapWish {
 }
 
 pub async fn change_model_map(cfg: &AppConfig, creds: &ResolvedCreds, wish: &MapWish) -> Result<(), String> {
-    ask_hub(cfg, creds, "/model-map", serde_json::json!(wish), "err:model_map").await
+    ask_hub(cfg, creds, "/model-map", serde_json::json!(wish), "err:model_map").await.map(drop)
 }
 
 fn model_list_url(cfg: &AppConfig) -> String {
@@ -665,7 +733,7 @@ pub async fn read_model_list(cfg: &AppConfig, creds: &ResolvedCreds) -> Result<s
 /// Sends the switches that a person pressed, or `undo` as the Hub gave it. The answer is the list as it stands then; with
 /// an `error` in it when only a part went through.
 pub async fn change_model_list(cfg: &AppConfig, creds: &ResolvedCreds, wish: &serde_json::Value) -> Result<serde_json::Value, String> {
-    let req = hub_request(creds, reqwest::Method::POST, &model_list_url(cfg))?.timeout(SWITCH_TIMEOUT).json(wish);
+    let req = hub_request(creds, reqwest::Method::POST, &model_list_url(cfg))?.timeout(CHANGE_TIMEOUT).json(wish);
     let resp = req.send().await.map_err(|e| format!("err:connect:{e}"))?;
     let status = resp.status();
     let body: serde_json::Value = resp.json().await.unwrap_or_default();

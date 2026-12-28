@@ -31,7 +31,6 @@
   "acctTable.flag.ok": "정상",
   "acctTable.flag.paused": "일시 중지",
   "acctTable.flag.verify": "인증 필요",
-  "acctTable.flag.reauth": "재로그인 필요",
   "acctTable.flag.rateLimited": "요청 제한",
   "acctTable.flag.quotaLimited": "할당량 대기",
   "acctTable.flag.quotaExhausted": "할당량 소진",
