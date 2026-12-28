@@ -86,6 +86,17 @@ export function figure(account: HubAccount, provider: ProviderId): string {
   return lead ? t("quota.usedPercent", { pct: Math.round(lead.used) }) : t("acctTable.flag.stale");
 }
 
+/**
+ * What an account's line says: the share of its leading window with the time that window has left, for a used-up account
+ * the time until it is back. `share` is false for a word that no meter goes with.
+ */
+export function rowFigure(account: HubAccount, provider: ProviderId): { said: string; share: boolean; resetAt?: number | null } {
+  const lead = headline(account, provider);
+  if (!isBlocked(account)) return { said: figure(account, provider), share: true, resetAt: lead?.resetAt };
+  const share = Boolean(account.backAt && lead && lead.used >= 100);
+  return { said: share ? t("quota.usedPercent", { pct: 100 }) : accountState(account).word, share, resetAt: account.backAt };
+}
+
 /** A quota older than this shows when it was read: the Hub does not ask for accounts whose sign-in that could cost. */
 const OLD_AFTER_MS = 15 * 60 * 1000;
 

@@ -7,6 +7,7 @@ import { getLocale, setLocale, t, translateBackendError } from "./i18n";
 import {
   DEFAULT_HUB,
   DEFAULT_PINNED,
+  clock,
   countdown,
   displayName,
   planOf,
@@ -21,7 +22,6 @@ import { askOwn, leavePrograms, programs, programsMark, readPrograms, renderProg
 import {
   accountState,
   canSwitchTo,
-  figure,
   gapLine,
   isBlocked,
   isOldReading,
@@ -30,6 +30,7 @@ import {
   providerNotice,
   readingNote,
   refreshResult,
+  rowFigure,
 } from "./state";
 import {
   getState,
@@ -214,7 +215,8 @@ function windowGrid(account: HubAccount, provider: ProviderId): HTMLElement | nu
   if (!rows.length) return null;
   const grid = el("div", isOldReading(account) ? "wins old" : "wins");
   for (const { name, used, resetAt } of rows) {
-    const reset = el("em", "win-reset", resetText(resetAt, false));
+    // The account's line counts down to the end of a full window, so here stands the hour.
+    const reset = el("em", "win-reset", used >= 100 && resetAt && countdown(resetAt) ? t("quota.resetsAt", { when: clock(resetAt) }) : resetText(resetAt, false));
     reset.title = countdown(resetAt);
     grid.append(el("span", "win-label ell", name), bar(used, quotaTone(used)), el("b", "win-pct", t("quota.usedPercent", { pct: Math.round(used) })), reset);
   }
@@ -252,7 +254,8 @@ function accountRow(account: HubAccount, prov: ProviderDef, several: boolean): H
   const plan = planOf(account)?.label;
   const end = endOf(account);
   const ending = end ? endMark(end) : "";
-  const said = figure(account, prov.id);
+  const { said, share, resetAt } = rowFigure(account, prov.id);
+  const left = countdown(resetAt);
   const blocked = isBlocked(account);
   const key = rowKey(prov.id, account);
   const row = el("div", ["row", account.active ? "cur" : "", blocked ? "out" : "", isOldReading(account) && !blocked ? "old" : ""].filter(Boolean).join(" "));
@@ -260,14 +263,21 @@ function accountRow(account: HubAccount, prov: ProviderDef, several: boolean): H
   const open = el("button", "row-main");
   open.type = "button";
   open.dataset.key = key;
-  open.append(el("span", account.active ? "turn on" : "turn", several && account.turn ? String(account.turn) : ""), el("span", "row-name ell", name));
+  const who = el("span", "who");
+  who.append(el("span", "row-name ell", name));
+  if (plan) who.append(el("span", "badge ell", plan));
+  open.append(el("span", account.active ? "turn on" : "turn", several && account.turn ? String(account.turn) : ""), who);
   if (ending) open.append(el("span", "ending", ending));
-  if (plan) open.append(el("span", "badge ell", plan));
   // With a third word in the line the name needs the room; the figure says the same as the bar.
-  if (!blocked && !ending) open.append(accountBar(account, "mini"));
+  if (share && !ending) open.append(accountBar(account, "mini"));
   open.append(el("b", account.flag === "reauth" ? "fig bad" : "fig", said));
+  if (left) {
+    const time = el("span", "left", left);
+    time.dataset.resetAt = String(resetAt);
+    open.append(time);
+  }
   const turn = account.active ? t("prov.accountActive") : account.turn ? t("row.turnShort", { n: account.turn }) : "";
-  open.setAttribute("aria-label", [turn, name, end && ending ? endText(end) : "", plan, said].filter(Boolean).join(", "));
+  open.setAttribute("aria-label", [turn, name, end && ending ? endText(end) : "", plan, said, left && t("quota.resetsIn", { time: left })].filter(Boolean).join(", "));
   row.append(open);
 
   if (needsPerson(account)) {
@@ -593,6 +603,11 @@ async function rereadHere(): Promise<void> {
   renderMain();
 }
 
+/** The time left runs on between two readings of the Hub. */
+function countOn(): void {
+  for (const node of document.querySelectorAll<HTMLElement>("[data-reset-at]")) node.textContent = countdown(Number(node.dataset.resetAt));
+}
+
 async function init(): Promise<void> {
   document.querySelectorAll("button").forEach(tabStop);
   // Listening comes first: the app's own first reading may end at any moment.
@@ -614,6 +629,7 @@ async function init(): Promise<void> {
   currentSnapshot = st.snapshot;
   await setLocale(currentConfig?.language || "auto");
   renderMain();
+  setInterval(countOn, 10_000);
 }
 
 void init();

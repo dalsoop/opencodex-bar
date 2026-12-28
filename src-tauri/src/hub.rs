@@ -453,10 +453,19 @@ fn own_id(provider: &str, id: &str) -> String {
     Sha256::digest(format!("{provider}\0{id}")).iter().take(12).map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// opencodex names the 5-hour window of a Codex account `short…`, as its store does; its own dashboard reads both names.
+fn short_is_five_hours(q: &mut AccountQuota) {
+    if q.five_hour_percent.is_none() {
+        q.five_hour_percent = q.more.get("shortPercent").and_then(|v| v.as_f64());
+        q.five_hour_reset_at = q.more.get("shortResetAt").and_then(|v| v.as_i64()).or(q.five_hour_reset_at);
+    }
+}
+
 fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>, now_ms: i64) -> HashMap<String, Vec<HubAccount>> {
     for (provider, accs) in raw.iter_mut() {
         for (i, a) in accs.iter_mut().enumerate() {
             a.ordinal = i + 1;
+            a.quota.iter_mut().for_each(short_is_five_hours);
             a.flag = flag(a, now_ms);
             a.back_at = back_at(a, now_ms);
             a.usable = matches!(a.flag, Flag::Ok | Flag::Warning | Flag::Stale);
@@ -848,6 +857,15 @@ mod account_tests {
         assert_eq!(quota(serde_json::json!({"monthlyPercent": 7, "customWindows": [{"label": "API usage", "percent": 90}]})).used_percent, Some(7.0));
         assert_eq!(quota(serde_json::json!({"customWindows": [{"label": "Gem", "percent": 0}, {"label": "Cla", "percent": 100}]})).used_percent, Some(0.0));
         assert_eq!(quota(serde_json::Value::Null).used_percent, None);
+    }
+
+    #[test]
+    fn a_full_five_hour_window_of_a_codex_account_uses_it_up_as_well() {
+        let reset = (NOW + 3_600_000) / 1000;
+        let a = quota(serde_json::json!({"weeklyPercent": 20, "shortPercent": 100, "shortResetAt": reset, "shortWindowSeconds": 18000}));
+        assert_eq!((a.flag, a.usable, a.used_percent, a.back_at), (Flag::QuotaExhausted, false, Some(100.0), Some(reset * 1000)));
+        let free = quota(serde_json::json!({"weeklyPercent": 20, "shortPercent": 35, "shortResetAt": reset}));
+        assert_eq!((free.flag, free.quota.unwrap().five_hour_percent), (Flag::Ok, Some(35.0)));
     }
 
     #[test]
