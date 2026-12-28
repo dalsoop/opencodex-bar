@@ -28,7 +28,7 @@
 
 ## Four tabs
 
-- **Accounts**: one line per account, in the order in which OpenCodex uses them: the one in use, the next ones, then those that come back later, the paused ones last. Each line says how much is used and how long until that resets. Point at a line, or go to it with the keyboard, for every quota, its reset and the reason of a block. Click it to enter or change the day on which the subscription ends, and to open the provider's page of that subscription. The day is kept on this computer only.
+- **Accounts**: one line per account, in the order in which OpenCodex uses them: the one in use, the next ones, then those that come back later, the paused ones last. Each line says how much is used and how long until that resets. Point at a line, or go to it with the keyboard, for every quota, its reset and the reason of a block. Click it to enter or change the day on which the subscription ends, and to open the provider's page of that subscription in a browser profile of its own for that account. The day is kept on this computer only.
 - **Programs**: whether Claude Code and Codex on this computer go through OpenCodex or straight to their own provider, and which model and account answered last. When an account is refused, all accounts are used up or OpenCodex is down, the tab says so. Every change asks first and can be undone.
 - **Models**: every model of OpenCodex under its provider, each with OpenCodex's own switch. A model that is off leaves the lists that programs pick from, on every computer; a program that asks for it by name still gets its answer. Each provider has **All on** and **All off** for the models shown, and **Undo** brings back exactly the former set. Models that somebody asked for lately, or that a setting of OpenCodex names, are marked. A click on a model lets it answer instead: for new sessions on this computer, or for Claude on every computer.
 - **Coupons**: the usage resets of all accounts, the one that expires first at the top, and below them the subscription ends you entered, the soonest first.
@@ -40,6 +40,8 @@
 **What the app writes.** The accounts, the models and what answers in place of what belong to OpenCodex, so such a change reaches every computer that uses it: switching the account in use, a model on or off, whether new models start disabled, and the model that answers for Claude everywhere. The app sends each of them only when you press it, and then shows what OpenCodex holds.
 
 Switching a program changes only the few keys of its own settings file that decide the connection and the model. Everything else in the file stays as it is, byte for byte, and no key is shown or copied.
+
+**One browser profile per account.** The first press on **Check plan ↗** makes a profile named after the account in ego lite, and you sign in there once. From then on the button shows that account, however many accounts you have with the provider. Without ego lite the app uses Chrome, Edge or Brave, which name the profile themselves, and without any of them it opens the page as an ordinary link. The app passes only the address of the page: it sees neither the sign-in nor the page. Remove a profile in the browser whenever you like; the next press makes a new one.
 
 ## On a phone
 
