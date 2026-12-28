@@ -3,8 +3,7 @@ import {
   DEFAULT_HUB,
   DEFAULT_PINNED,
   countAccounts,
-  isUsable,
-  primaryRemaining,
+  quotaTone,
   resolveProviders,
 } from "./providers";
 import {
@@ -212,10 +211,8 @@ function setCfOpen(open: boolean): void {
 function hudSlot(prov: ProviderDef): readonly [number, number] {
   if (!snapshot || snapshot.error) return prov.sample;
   const accs = snapshot.providers?.[prov.id] ?? [];
-  const usable = accs.filter(isUsable).length;
   const active = accs.find((a) => a.active) ?? accs[0];
-  const rem = active ? primaryRemaining(active.quota) : null;
-  return [usable, usable ? (rem ?? 100) : 0];
+  return [accs.filter((a) => a.usable).length, active?.usedPercent ?? 0];
 }
 
 function selectedPins(): ProviderId[] {
@@ -237,9 +234,8 @@ function renderHud(): void {
     num.textContent = count > 9 ? "9+" : String(count);
 
     const fill = document.createElement("span");
-    fill.className = "ob-hud-fill";
+    fill.className = `ob-hud-fill ${quotaTone(pct)}`;
     fill.style.width = `${pct}%`;
-    fill.style.background = prov.color;
 
     const bar = document.createElement("span");
     bar.className = "ob-hud-bar";

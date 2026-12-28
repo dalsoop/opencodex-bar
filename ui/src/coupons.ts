@@ -8,14 +8,14 @@ function expiry(ms: number): string {
     hour: "numeric",
     minute: "2-digit",
   });
-  return t("coupon.expires", { date });
+  return t("anthropicGrant.confirmExpires", { date });
 }
 
-/** Reset coupons left, with the expiry of each. What the Hub did not say reads as unknown, never as zero. */
-export function couponText(quota?: AccountQuota | null): string {
+/** Reset tickets left, with their expiries. A count the Hub does not know reads as `unread`, never as zero. */
+export function couponText(quota: AccountQuota | null | undefined, unread: string): string {
   const count = quota?.resetCredits;
-  if (count == null) return t("coupon.unknown");
+  if (count == null) return unread;
   const expiries = (quota?.resetCreditExpiries ?? []).filter((ms) => ms > Date.now()).map(expiry);
   if (expiries.length < count) expiries.push(t("coupon.expiryUnknown"));
-  return [t("coupon.count", { n: count }), ...expiries].join(" · ");
+  return [t("codexAuth.resetCreditsAria", { count }), ...new Set(expiries)].join(" · ");
 }

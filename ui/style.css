@@ -1,6 +1,6 @@
 /* Popover — master-detail split: provider rail (164px) + detail pane (396px).
-   Everything is monochrome except progress-bar fills: the provider's brand color when
-   usable, red for re-auth, gray for paused / exhausted / unknown. The pinned star is the one warm accent. */
+   Colour states what opencodex's account list states with it: green for normal, amber from 80 % used
+   or for an account to look at, red for one that is used up. The pinned star is the one accent beside them. */
 :root {
   color-scheme: light dark;
   --shell: rgba(246, 246, 248, 0.97);
@@ -18,10 +18,12 @@
   --track: rgba(120, 120, 128, 0.2);
   --inv: #fff;
   --accent: #007aff;
-  --red: #ff3b30;
+  --ok: #0e9f6e;
+  --ok-bg: rgba(14, 159, 110, 0.1);
+  --warn: #c2410c;
+  --warn-bg: rgba(194, 65, 12, 0.1);
   --off: rgba(60, 60, 67, 0.36);
-  --bad: #d70015;
-  --bad-bg: rgba(255, 59, 48, 0.12);
+  --bad: #dc2626;
   --star: #f5a300;
   --bg: #f6f6f8;
 }
@@ -43,10 +45,12 @@
     --track: rgba(255, 255, 255, 0.09);
     --inv: #1c1c1e;
     --accent: #0a84ff;
-    --red: #ff453a;
+    --ok: #34d399;
+    --ok-bg: rgba(52, 211, 153, 0.13);
+    --warn: #fbbf24;
+    --warn-bg: rgba(251, 191, 36, 0.13);
     --off: rgba(255, 255, 255, 0.3);
-    --bad: #ff7b72;
-    --bad-bg: rgba(255, 69, 58, 0.16);
+    --bad: #f87171;
     --star: #e8b339;
     --bg: #1e1f26;
   }
@@ -96,19 +100,21 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   background: var(--off);
   transition: width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.bar.brand > i { background: var(--brand, var(--off)); }
-.bar.bad > i { background: var(--red); }
+.bar.ok > i { background: var(--ok); }
+.bar.warn > i { background: var(--warn); }
 .badge {
   flex: none;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  padding: 1.5px 6px;
-  border-radius: 5px;
+  padding: 1.5px 7px;
+  border-radius: 999px;
   background: var(--fill2);
   color: var(--t2);
   white-space: nowrap;
 }
+.badge.ok { background: var(--ok-bg); color: var(--ok); }
+.badge.ell { flex: 0 1 auto; }
 .prov-ico.off { color: var(--t3); }
 .prov-ico { display: grid; place-items: center; flex: none; width: 14px; height: 14px; }
 .prov-ico svg { display: block; width: 14px; height: 14px; }
@@ -141,7 +147,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .ri-ratio { flex: none; font-size: 10.5px; font-weight: 500; color: var(--t3); }
 .ri-bars { display: flex; gap: 3px; margin-top: 8px; }
 .ri-bars .bar { flex: 1 1 0; min-width: 0; height: 3px; opacity: 0.7; }
-.ri-bars .bar.cur, .ri-bars .bar.bad { opacity: 1; }
+.ri-bars .bar.cur { opacity: 1; }
 
 .rail-sp { flex: 1; min-height: 10px; }
 .rail-actions { flex: none; display: flex; gap: 2px; }
@@ -167,8 +173,6 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.rail-btn.busy svg { animation: spin 0.8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
 
 /* ── pane ─────────────────────────────────────────────────── */
 .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -177,7 +181,6 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .detail { padding: 16px 16px 16px; }
 .idrow { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 4px 0 6px; }
 .id-name { font-size: 13px; font-weight: 600; }
-.id-count { flex: none; font-size: 11px; color: var(--t3); white-space: nowrap; }
 .card-sp { flex: 1; min-width: 0; }
 .pin-star {
   flex: none;
@@ -195,69 +198,98 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .pin-star.pinned { color: var(--star); }
 .pin-star.pinned svg { fill: currentColor; }
 
+.acct-head { display: flex; align-items: center; gap: 8px; min-height: 26px; margin-top: 10px; padding-left: 6px; }
+.acct-head h2 { flex: none; font-size: 11px; font-weight: 600; color: var(--t2); }
+.refresh-result { flex: 1; min-width: 0; font-size: 10.5px; text-align: right; }
+.refresh-result.ok { color: var(--ok); }
+.refresh-result.warn { color: var(--warn); }
+.refresh-btn {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 0.12s ease;
+}
+.refresh-btn:hover { background: var(--fill); }
+.refresh-btn:disabled { opacity: 0.55; cursor: default; }
+.refresh-btn svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .empty { padding: 28px 0 18px; text-align: center; color: var(--t3); font-size: 12px; }
 
 /* ── account cards ────────────────────────────────────────── */
-.cards { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.cards { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .card {
-  padding: 12px 14px 13px;
+  padding: 10px 14px 12px;
   border-radius: 10px;
   border: 1px solid var(--line);
   transition: background-color 0.15s ease;
 }
-.card.cur { background: var(--on); box-shadow: var(--on-shadow); border-color: transparent; }
+.card.cur { background: color-mix(in srgb, var(--ok) 6%, transparent); }
 .card.can { cursor: pointer; }
 .card.can:hover { background: var(--fill); }
-.card.dis > .bar, .card.dis > .wins, .card.dis .card-name, .card.dis .badge, .card.dis .dot { opacity: 0.55; }
-.card-top { display: flex; align-items: center; gap: 8px; min-height: 22px; }
-.dot { flex: none; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--t3); }
-.dot.on { background: var(--t1); border-color: var(--t1); }
-.card-name { flex: 0 1 auto; font-size: 12px; font-weight: 500; color: var(--t2); }
-.card.cur .card-name { color: var(--t1); font-weight: 600; }
+.card-top { display: flex; align-items: center; gap: 7px; min-height: 22px; }
+.dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--off); }
+.dot.ok { background: var(--ok); }
+.dot.warn { background: var(--warn); }
+.card-name { flex: 0 1 auto; font-size: 12px; font-weight: 600; }
 .card-top .card-sp { min-width: 2px; }
-.card-pct { flex: none; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.card-pct.muted { font-size: 11px; font-weight: 500; color: var(--t3); }
-.card-pct.bad { font-size: 11px; color: var(--bad); }
-.card-reset { flex: none; font-size: 10.5px; color: var(--t3); white-space: nowrap; }
+.flag { flex: none; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.flag.ok { color: var(--ok); }
+.flag.warn { color: var(--warn); }
+.flag.bad { color: var(--bad); }
+.flag.off { color: var(--t3); }
+
+.pool {
+  display: grid;
+  grid-template-columns: fit-content(104px) minmax(40px, 1fr) 58px minmax(116px, max-content);
+  grid-auto-rows: minmax(19px, auto);
+  align-items: center;
+  column-gap: 8px;
+  margin-top: 8px;
+  font-size: 11px;
+}
+.pool-name { grid-column: 1 / -1; font-size: 10.5px; font-weight: 600; color: var(--t3); }
+.win { display: contents; }
+.win-label { min-width: 64px; color: var(--t2); }
+.win-pct { font-weight: 600; text-align: right; white-space: nowrap; }
+.win-reset { font-size: 10.5px; color: var(--t3); text-align: right; word-break: keep-all; }
+
+.card-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 8px; }
 .go {
   flex: none;
   font-size: 10.5px;
   font-weight: 600;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 6px;
   background: var(--fill2);
-  color: var(--t1);
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 .card.can:hover .go, .go:focus-visible { background: var(--t1); color: var(--inv); }
 .card.can:active .go { opacity: 0.85; }
-.check { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--t2); }
-.check svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.bar.main { height: 4px; margin-top: 10px; }
-.coupons { display: flex; align-items: center; gap: 5px; margin-top: 10px; font-size: 11px; color: var(--t3); word-break: keep-all; }
-.coupons.have { color: var(--t1); font-weight: 600; }
+.coupons { display: flex; align-items: center; gap: 5px; margin-right: auto; font-size: 11px; color: var(--t3); word-break: keep-all; }
+.coupons.have { color: var(--warn); font-weight: 600; }
 .coupons:hover { color: var(--t1); }
 .coupons svg { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
-.card-age { margin-top: 8px; font-size: 10px; color: var(--t3); text-align: right; }
-
-/* Sub-windows: one grid per card so labels, bars and numbers share columns. */
-.wins {
-  display: grid;
-  grid-template-columns: fit-content(132px) minmax(48px, 1fr) auto auto;
-  align-items: center;
-  gap: 8px 10px;
-  margin-top: 11px;
-  font-size: 11px;
-}
-.wins .bar { height: 3px; }
-.win-label { color: var(--t2); }
-.win-pct { font-weight: 600; text-align: right; min-width: 30px; }
-.win-reset { font-style: normal; font-size: 10.5px; color: var(--t3); text-align: right; white-space: nowrap; }
-.wins .dim { opacity: 0.5; }
+.card-note { margin-top: 7px; font-size: 10.5px; color: var(--t3); word-break: keep-all; }
+.card-note + .card-note { margin-top: 2px; }
 
 .error-banner {
-  background: var(--bad-bg);
-  color: var(--bad);
+  background: var(--warn-bg);
+  color: var(--warn);
   border-radius: 8px;
   padding: 7px 9px;
   font-size: 11px;
@@ -406,13 +438,14 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   .pane > main { overflow-y: visible; }
   .idrow { min-height: 34px; }
   .pin-star { width: 34px; height: 34px; }
-  /* Two lines per card: the address and plan first, then the numbers and the switch,
-     so a long address is not squeezed out by the larger touch targets. */
-  .card-top { min-height: 34px; flex-wrap: wrap; row-gap: 2px; }
+  .refresh-btn { min-height: 34px; padding: 0 12px; }
+  /* The state goes to a second line, so a long address keeps its room beside the larger text. */
+  .card-top { flex-wrap: wrap; row-gap: 2px; }
   .card-top .card-sp { flex: 0 0 100%; height: 0; }
-  .card-top .card-name { flex: 0 1 auto; max-width: calc(100% - 96px); }
-  .card-top .go, .card-top .check { margin-left: auto; }
-  .go { display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; font-size: 12px; }
+  .card-top .card-name { max-width: calc(100% - 96px); }
+  .pool { grid-template-columns: fit-content(80px) minmax(24px, 1fr) 56px 112px; column-gap: 6px; }
+  .coupons, .go { min-height: 34px; }
+  .go { padding: 0 14px; font-size: 12px; }
 
   /* 16px keeps iOS from zooming the page when a field takes focus. */
   .input { min-height: 38px; font-size: 16px; }

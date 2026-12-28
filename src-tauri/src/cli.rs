@@ -1,6 +1,6 @@
 use crate::hub::{
-    config_path, fetch_hub_snapshot, is_usable, load_config, primary_remaining, resolve_creds,
-    save_config, switch_hub_account, AppConfig,
+    config_path, fetch_hub_snapshot, load_config, resolve_creds, save_config, switch_hub_account,
+    AppConfig,
 };
 use serde_json::{json, Value};
 
@@ -141,17 +141,14 @@ pub fn maybe_run_cli() -> Option<i32> {
             let snap = rt.block_on(fetch_hub_snapshot(&cfg, creds.as_ref(), false));
             let mut summary = serde_json::Map::new();
             for (prov, accs) in &snap.providers {
-                let usable = accs.iter().filter(|a| is_usable(a)).count();
-                let active_rem = accs
-                    .iter()
-                    .find(|a| a.active)
-                    .and_then(|a| primary_remaining(&a.quota));
+                let usable = accs.iter().filter(|a| a.usable).count();
+                let active_used = accs.iter().find(|a| a.active).and_then(|a| a.used_percent);
                 summary.insert(
                     prov.clone(),
                     json!({
                         "total": accs.len(),
                         "usable": usable,
-                        "activeRemainingPct": active_rem,
+                        "activeUsedPct": active_used,
                     }),
                 );
             }
@@ -389,7 +386,7 @@ pub fn maybe_run_cli() -> Option<i32> {
                             .providers
                             .values()
                             .flat_map(|v| v.iter())
-                            .filter(|a| is_usable(a))
+                            .filter(|a| a.usable)
                             .count();
                         let reauth_cnt: usize = snap
                             .providers

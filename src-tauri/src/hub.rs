@@ -70,10 +70,10 @@ pub struct AccountQuota {
     pub weekly_reset_at: Option<i64>,
     pub monthly_percent: Option<f64>,
     pub monthly_reset_at: Option<i64>,
-    /// Manual rate-limit reset coupons left (Codex accounts); absent when the Hub does not report it.
+    /// Reset tickets left; absent when the Hub does not know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_credits: Option<i64>,
-    /// When those coupons expire (ms since epoch), as far as the Hub knows.
+    /// When those tickets expire (ms since epoch), as far as the Hub knows.
     #[serde(default)]
     pub reset_credit_expiries: Vec<i64>,
     #[serde(default)]
@@ -100,7 +100,33 @@ pub struct HubAccount {
     pub health: Option<String>,
     #[serde(default)]
     pub quota_unavailable: bool,
+    /// Why the Hub could not read the quota the last time (`rate_limited`, `timeout`, …).
+    pub quota_failure: Option<String>,
     pub quota: Option<AccountQuota>,
+    /// The three below are worked out here, once for the menu bar, the window and the command line.
+    #[serde(default)]
+    pub flag: Flag,
+    #[serde(default)]
+    pub usable: bool,
+    pub used_percent: Option<f64>,
+}
+
+/// An account's state, under the names and by the rules of opencodex's account table
+/// (`accountFlag` in its `gui/src/provider-workspace/account-quota-table.ts`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Flag {
+    #[default]
+    Ok,
+    Paused,
+    Verify,
+    Reauth,
+    RateLimited,
+    QuotaLimited,
+    QuotaExhausted,
+    QuotaFull,
+    Warning,
+    Stale,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -330,6 +356,9 @@ fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>) -> HashMap<Stri
             }
             // Never retain full upstream account ID in memory/UI
             a.id.clear();
+            a.flag = flag(a, chrono::Utc::now().timestamp_millis());
+            a.usable = matches!(a.flag, Flag::Ok | Flag::Warning | Flag::Stale);
+            a.used_percent = a.quota.as_ref().and_then(headline);
         }
     }
     raw
@@ -464,48 +493,184 @@ pub async fn switch_hub_account(
     Ok(())
 }
 
-#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
-pub fn primary_remaining(q: &Option<AccountQuota>) -> Option<i32> {
-    let q = q.as_ref()?;
-    let used = q
-        .five_hour_percent
-        .or(q.weekly_percent)
-        .or(q.monthly_percent)
-        .or_else(|| {
-            q.custom_windows
-                .iter()
-                .find(|w| {
-                    w.percent.is_some()
-                        && w.label
-                            .as_deref()
-                            .map(|l| l.to_ascii_lowercase().contains("weekly"))
-                            .unwrap_or(false)
-                })
-                .and_then(|w| w.percent)
-        })
-        .or_else(|| q.custom_windows.iter().find_map(|w| w.percent))?;
-    Some((100.0 - used).round().clamp(0.0, 100.0) as i32)
+/// opencodex's pools of windows with a name of their own (`QUOTA_POOLS`), by the label of their 5-hour window.
+const POOLS: [&str; 3] = ["Gem", "Cla", "Argon"];
+
+/// A window at 100 % that has not reset yet: `Some(true)` when its reset time is known.
+fn full(percent: Option<f64>, reset_at: Option<i64>, now_ms: i64) -> Option<bool> {
+    percent.filter(|p| *p >= 100.0)?;
+    match reset_at.map(|at| if at < 100_000_000_000 { at * 1000 } else { at }) {
+        Some(at) if at <= now_ms => None,
+        at => Some(at.is_some()),
+    }
 }
 
+/// Used up when a window of the whole account is full, or when every named pool has a full window.
+fn quota_flag(q: &AccountQuota, now_ms: i64) -> Option<Flag> {
+    let word = |known: bool| if known { Flag::QuotaExhausted } else { Flag::QuotaFull };
+    let account: Vec<bool> = [
+        full(q.weekly_percent, q.weekly_reset_at, now_ms),
+        full(q.monthly_percent, q.monthly_reset_at, now_ms),
+        full(q.five_hour_percent, q.five_hour_reset_at, now_ms),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !account.is_empty() {
+        return Some(word(account.contains(&true)));
+    }
+    let pools: Vec<Option<bool>> = POOLS
+        .iter()
+        .filter_map(|pool| {
+            let of_pool = |w: &&CustomWindow| {
+                let label = w.label.as_deref().unwrap_or("");
+                w.percent.is_some() && (label == *pool || label.strip_suffix(" (Weekly)") == Some(pool))
+            };
+            let windows: Vec<_> = q.custom_windows.iter().filter(of_pool).collect();
+            (!windows.is_empty())
+                .then(|| windows.iter().filter_map(|w| full(w.percent, w.reset_at, now_ms)).max())
+        })
+        .collect();
+    let spent: Vec<bool> = pools.iter().flatten().copied().collect();
+    (!pools.is_empty() && spent.len() == pools.len()).then(|| word(!spent.contains(&false)))
+}
+
+fn flag(a: &HubAccount, now_ms: i64) -> Flag {
+    let health = a.health.as_deref().unwrap_or("Healthy");
+    if a.paused {
+        return Flag::Paused;
+    }
+    match health {
+        "Verification required" => return Flag::Verify,
+        "Reauthentication required" | "Account suspended" => return Flag::Reauth,
+        _ if a.needs_reauth => return Flag::Reauth,
+        "Rate limited" => return Flag::RateLimited,
+        "Quota limited" => return Flag::QuotaLimited,
+        _ => {}
+    }
+    if let Some(flag) = a.quota.as_ref().and_then(|q| quota_flag(q, now_ms)) {
+        return flag;
+    }
+    if health != "Healthy" || (a.quota_failure.is_some() && a.quota.is_some()) {
+        return Flag::Warning;
+    }
+    if a.quota_unavailable || a.quota_failure.is_some() {
+        return Flag::Stale;
+    }
+    Flag::Ok
+}
+
+/// The one share that stands for an account, chosen as in opencodex's header (`pickHeadline`):
+/// a full window of the whole account first, then weekly, monthly, 5-hour, then the first other window.
+fn headline(q: &AccountQuota) -> Option<f64> {
+    let account = [q.weekly_percent, q.monthly_percent, q.five_hour_percent];
+    let mut account = account.into_iter().flatten();
+    let first = account.clone().next();
+    account
+        .find(|p| *p >= 100.0)
+        .or(first)
+        .or_else(|| q.custom_windows.iter().find_map(|w| w.percent))
+        .map(|p| p.clamp(0.0, 100.0))
+}
+
+/// From this share on, rounded, opencodex shows a quota in amber (`QUOTA_WARN_THRESHOLD` in its `QuotaBars.tsx`).
 #[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
-pub fn is_usable(a: &HubAccount) -> bool {
-    if a.paused || a.needs_reauth {
-        return false;
-    }
-    let h = a.health.as_deref().unwrap_or("").to_lowercase();
-    if h.contains("fail") || h.contains("rate") || h.contains("limit") {
-        return false;
-    }
-    if let Some(rem) = primary_remaining(&a.quota) {
-        if rem <= 0 {
-            return false;
+pub const WARN_PERCENT: f64 = 80.0;
+
+impl HubSnapshot {
+    /// A failed read keeps the last accounts and the time they were read, and says that it failed.
+    pub fn or_last(mut self, last: Option<&HubSnapshot>) -> Self {
+        if let (Some(_), Some(last)) = (&self.error, last) {
+            self.providers = last.providers.clone();
+            self.fetched_at = last.fetched_at.clone();
         }
+        self
     }
-    true
 }
 
 #[cfg(test)]
-mod coupon_tests {
+mod account_tests {
+    use super::*;
+
+    const NOW: i64 = 1_798_000_000_000;
+
+    /// An account as the Hub sends it, as the window receives it.
+    fn account(json: serde_json::Value) -> HubAccount {
+        let raw = HashMap::from([("p".to_string(), vec![serde_json::from_value(json).unwrap()])]);
+        let mut a = normalize_accounts(raw).remove("p").unwrap().remove(0);
+        a.flag = flag(&a, NOW);
+        a
+    }
+
+    fn quota(json: serde_json::Value) -> HubAccount {
+        account(serde_json::json!({ "health": "Healthy", "quota": json }))
+    }
+
+    #[test]
+    fn share_is_what_is_used_and_a_full_window_leads() {
+        assert_eq!(quota(serde_json::json!({"fiveHourPercent": 15, "weeklyPercent": 2})).used_percent, Some(2.0));
+        assert_eq!(quota(serde_json::json!({"fiveHourPercent": 100, "weeklyPercent": 2})).used_percent, Some(100.0));
+        assert_eq!(quota(serde_json::json!({"monthlyPercent": 7, "customWindows": [{"label": "API usage", "percent": 90}]})).used_percent, Some(7.0));
+        assert_eq!(quota(serde_json::json!({"customWindows": [{"label": "Gem", "percent": 0}, {"label": "Cla", "percent": 100}]})).used_percent, Some(0.0));
+        assert_eq!(quota(serde_json::Value::Null).used_percent, None);
+    }
+
+    #[test]
+    fn any_full_window_of_the_account_uses_it_up_until_its_reset() {
+        let full = |reset: i64| quota(serde_json::json!({"fiveHourPercent": 3, "weeklyPercent": 100, "weeklyResetAt": reset})).flag;
+        assert_eq!(full(NOW + 60_000), Flag::QuotaExhausted);
+        assert_eq!(full((NOW + 60_000) / 1000), Flag::QuotaExhausted);
+        assert_eq!(full(NOW - 60_000), Flag::Ok);
+        assert_eq!(quota(serde_json::json!({"weeklyPercent": 100})).flag, Flag::QuotaFull);
+    }
+
+    #[test]
+    fn named_pools_use_an_account_up_only_together() {
+        let pools = |gem: i64, cla: i64| {
+            quota(serde_json::json!({"customWindows": [
+                {"label": "Gem", "percent": 0, "resetAt": NOW + 1}, {"label": "Gem (Weekly)", "percent": gem, "resetAt": NOW + 1},
+                {"label": "Cla (Weekly)", "percent": cla, "resetAt": NOW + 1}]}))
+            .flag
+        };
+        assert_eq!(pools(20, 100), Flag::Ok);
+        assert_eq!(pools(100, 100), Flag::QuotaExhausted);
+        // A window outside opencodex's pools (Cursor) does not decide.
+        assert_eq!(quota(serde_json::json!({"customWindows": [{"label": "API usage", "percent": 100}]})).flag, Flag::Ok);
+    }
+
+    #[test]
+    fn state_comes_before_quota_and_a_refused_read_is_a_warning() {
+        let with = |extra: serde_json::Value| {
+            let mut json = serde_json::json!({"health": "Healthy", "quota": {"weeklyPercent": 100}});
+            json.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            account(json).flag
+        };
+        assert_eq!(with(serde_json::json!({"paused": true, "needsReauth": true})), Flag::Paused);
+        assert_eq!(with(serde_json::json!({"needsReauth": true, "health": "Refresh failed"})), Flag::Reauth);
+        assert_eq!(with(serde_json::json!({"health": "Rate limited"})), Flag::RateLimited);
+        assert_eq!(with(serde_json::json!({"quota": {"weeklyPercent": 5}, "quotaFailure": "rate_limited"})), Flag::Warning);
+        assert_eq!(with(serde_json::json!({"quota": null, "quotaUnavailable": true})), Flag::Stale);
+        assert_eq!(with(serde_json::json!({"quota": null})), Flag::Ok);
+    }
+
+    #[test]
+    fn a_failed_read_keeps_the_last_accounts_and_their_time() {
+        let snap = |at: &str, error: Option<&str>, accounts: usize| HubSnapshot {
+            fetched_at: at.into(),
+            auth_source: "manual".into(),
+            providers: HashMap::from([("xai".to_string(), vec![quota(serde_json::json!({})); accounts])]),
+            error: error.map(str::to_string),
+        };
+        let good = snap("12:00", None, 2);
+        let failed = snap("12:01", Some("err:http:502"), 0).or_last(Some(&good));
+        assert_eq!((failed.fetched_at.as_str(), failed.providers["xai"].len()), ("12:00", 2));
+        assert_eq!(failed.error.as_deref(), Some("err:http:502"));
+        assert_eq!(snap("12:02", None, 1).or_last(Some(&failed)).providers["xai"].len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod ticket_tests {
     use super::HubAccount;
 
     /// What the window receives for a quota as the Hub sent it.
@@ -515,7 +680,7 @@ mod coupon_tests {
     }
 
     #[test]
-    fn coupon_count_and_expiries_reach_the_window() {
+    fn ticket_count_and_expiries_reach_the_window() {
         let quota = shown(r#"{"resetCredits":2,"resetCreditExpiries":[1798934400000,1800403200000]}"#);
         assert_eq!(quota["resetCredits"], 2);
         assert_eq!(quota["resetCreditExpiries"], serde_json::json!([1798934400000_i64, 1800403200000_i64]));

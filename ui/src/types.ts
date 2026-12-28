@@ -5,9 +5,12 @@ export type LanguagePref = "auto" | LocaleCode;
 
 export interface ProviderDef {
   readonly id: ProviderId;
+  /** Short, for the narrow list. */
   readonly name: string;
+  /** opencodex's name for it, where that is longer. */
+  readonly title?: string;
   readonly color: string;
-  readonly sample: readonly [usable: number, remainingPct: number];
+  readonly sample: readonly [usable: number, usedPercent: number];
 }
 
 export interface CustomWindow {
@@ -23,14 +26,27 @@ export interface AccountQuota {
   weeklyResetAt?: number | null;
   monthlyPercent?: number | null;
   monthlyResetAt?: number | null;
-  /** Manual rate-limit reset coupons left; only some providers report it. */
+  /** Reset tickets left; absent when the Hub does not know. */
   resetCredits?: number | null;
-  /** When those coupons expire (ms since epoch), as far as the Hub knows. */
+  /** When those tickets expire (ms since epoch), as far as the Hub knows. */
   resetCreditExpiries?: number[];
   /** When the Hub last observed this quota (ms since epoch). */
   updatedAt?: number | null;
   customWindows?: CustomWindow[] | null;
 }
+
+/** The account's state, under opencodex's names (`acctTable.flag.*`). */
+export type AccountFlag =
+  | "ok"
+  | "paused"
+  | "verify"
+  | "reauth"
+  | "rateLimited"
+  | "quotaLimited"
+  | "quotaExhausted"
+  | "quotaFull"
+  | "warning"
+  | "stale";
 
 export interface HubAccount {
   idSuffix?: string | null;
@@ -39,9 +55,13 @@ export interface HubAccount {
   plan?: string | null;
   active?: boolean;
   paused?: boolean;
-  needsReauth?: boolean;
-  health?: string | null;
+  /** Why the Hub could not read the quota the last time. */
+  quotaFailure?: string | null;
   quota?: AccountQuota | null;
+  flag: AccountFlag;
+  usable: boolean;
+  /** The one share that stands for the account; null when no quota is known. */
+  usedPercent?: number | null;
 }
 
 export interface HubSnapshot {

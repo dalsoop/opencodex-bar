@@ -23,13 +23,13 @@
 <p align="center"><a href="README.md">English</a> · <b>한국어</b></p>
 
 <p align="center">
-  <picture><source srcset='docs/screenshots/hero-demo.webp' type='image/webp'><img src='docs/screenshots/popover-main.png' alt='메뉴바 아이콘을 눌러 패널을 열고, 클릭 한 번으로 계정을 전환하는 과정을 보여 주는 데모' width='760' /></picture>
+  <img src='docs/screenshots/popover-main.png' alt='GUJO OpenCodex Bar 패널: 프로바이더마다 계정별로 할당량을 얼마나 사용했는지 보여 줍니다' width='760' />
 </p>
 
 ## 휴대전화 화면
 
 <p align="center">
-  <img src="docs/store/iphone-1-accounts.png" alt="휴대전화 화면: 계정별 남은 사용량" width="260" />
+  <img src="docs/store/iphone-1-accounts.png" alt="휴대전화 화면: 계정별 할당량 사용량" width="260" />
   &nbsp;&nbsp;
   <img src="docs/store/iphone-2-switch.png" alt="휴대전화 화면: 사용할 계정 바꾸기" width="260" />
 </p>
@@ -89,4 +89,4 @@ xattr -cr "/Applications/OpenCodex Bar.app"
 
 ## 라이선스
 
-[MIT](LICENSE)
+[MIT](LICENSE). `ui/public/locales/opencodex.*.json`의 문구는 [OpenCodex](https://github.com/lidge-jun/opencodex)에서 가져왔습니다(MIT, © 2026 opencodex contributors).

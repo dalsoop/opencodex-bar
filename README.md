@@ -23,13 +23,13 @@
 <p align="center"><b>English</b> · <a href="README.ko.md">한국어</a></p>
 
 <p align="center">
-  <picture><source srcset='docs/screenshots/hero-demo.webp' type='image/webp'><img src='docs/screenshots/popover-main.png' alt='GUJO OpenCodex Bar menu bar click to open popover and one-click account switch demo' width='760' /></picture>
+  <img src='docs/screenshots/popover-main.png' alt='GUJO OpenCodex Bar popover: the accounts of each provider with the share of every quota that is used' width='760' />
 </p>
 
 ## On a phone
 
 <p align="center">
-  <img src="docs/store/iphone-1-accounts.png" alt="Phone screen: remaining usage per account" width="260" />
+  <img src="docs/store/iphone-1-accounts.png" alt="Phone screen: used quota per account" width="260" />
   &nbsp;&nbsp;
   <img src="docs/store/iphone-2-switch.png" alt="Phone screen: switching the account in use" width="260" />
 </p>
@@ -132,10 +132,25 @@ Settings are saved to `opencodex-bar/config.json` in your user config directory,
 
 The app calls two endpoints, both with the Read Key in the `x-opencodex-hub-accounts-key` header.
 
-- `GET /v1/hub-accounts` returns `{ "schemaVersion": 1, "providers": { ... } }`. The refresh button and **Refresh now** add `?refresh=1`, asking the Hub to read the providers again rather than answer from what it holds; the regular poll never does. A Hub that ignores the parameter still works.
+- `GET /v1/hub-accounts` returns `{ "schemaVersion": 1, "providers": { ... } }`. The refresh button and **Refresh quotas** in the menu add `?refresh=1`, asking the Hub to read the providers again rather than answer from what it holds; the regular poll never does. A Hub that ignores the parameter still works.
 - `POST /v1/hub-accounts/switch` takes `{ "provider": "...", "idSuffix": "...." }`.
 
-An account's `quota.resetCredits` is the number of reset coupons it has left, and `quota.resetCreditExpiries` lists when they expire (milliseconds since the epoch). Codex accounts always show a coupon line. Accounts of another provider show it when the Hub reports `resetCredits` for any of them. A missing count or expiry reads as "unknown". Clicking the line opens that provider's accounts in the Hub dashboard (`/#providers?provider=<id>&tab=accounts`), where coupons are used, in a window of the app itself (the system browser on mobile). That window keeps its own web storage, so a dashboard sign-in there lasts across openings and restarts.
+An account's `quotaFailure` is the reason why the Hub could not read its quota the last time (`rate_limited`, `timeout`, …). The app then shows the quota it has as a warning, with the reason and its age (`quota.updatedAt`).
+
+An account's `quota.resetCredits` is the number of reset tickets it has left, and `quota.resetCreditExpiries` lists when they expire (milliseconds since the epoch). Claude, Codex and Grok accounts show them; a missing count or expiry reads as one that could not be read. Clicking the line opens that provider's accounts in the Hub dashboard (`/#providers?provider=<id>&tab=accounts`), where tickets are used, in a window of the app itself (the system browser on mobile). That window keeps its own web storage, so a dashboard sign-in there lasts across openings and restarts.
+
+</details>
+
+<details>
+<summary><b>Same words and rules as OpenCodex</b></summary>
+
+The popover shows an account as OpenCodex's own account list does: the used share, the same states, colours and words. The words are generated from OpenCodex's source into `ui/public/locales/opencodex.*.json`. Take them again before a release:
+
+```bash
+bun run words            # from the latest OpenCodex release, or name a tag
+```
+
+The rules behind the states are in `src-tauri/src/hub.rs`, with tests. The command stops when OpenCodex changes the share from which it warns.
 
 </details>
 
@@ -196,4 +211,4 @@ Register the bundle id and create the app record in your developer account first
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The words in `ui/public/locales/opencodex.*.json` come from [OpenCodex](https://github.com/lidge-jun/opencodex) (MIT, © 2026 opencodex contributors).
