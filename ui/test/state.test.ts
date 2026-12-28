@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { translateBackendError } from "../src/i18n";
 import { headline, planOf, quotaPools } from "../src/providers";
-import { accountState, canSwitchTo, figure, hubNotice, isOldReading, providerNotice, readingNote, refreshResult } from "../src/state";
+import { accountState, canSwitchTo, figure, gapLine, isOldReading, isUnread, providerNotice, readingNote, refreshResult } from "../src/state";
 import type { AccountFlag, HubAccount, HubSnapshot } from "../src/types";
 import recorded from "./hub-accounts.json";
 import { useKorean } from "./locale";
@@ -126,11 +126,18 @@ test("a plan is shown by its name, with a mark while it may have changed, and ne
   expect(plan("")).toBeNull();
 });
 
-test("a Hub that does not answer is not taken for used-up accounts", () => {
-  const read = new Date(at(13, 40)).toISOString();
-  expect(hubNotice("err:connect:refused", read)).toBe("허브에 연결할 수 없음 · 13:40에 읽은 값");
-  expect(hubNotice("err:http:502")).toBe("허브가 답하지 않음");
-  expect(hubNotice("err:http:401")).toBe("");
+test("a gap says since when the accounts are missing, and that opencodex is off only when it is", () => {
+  const gap = (trouble: HubSnapshot["trouble"], accounts: HubAccount[] = [account("ok", {})]): HubSnapshot => ({
+    fetchedAt: new Date(at(13, 40)).toISOString(),
+    error: "err:http:502",
+    trouble,
+    providers: accounts.length ? { anthropic: accounts } : {},
+  });
+  expect(gapLine(gap("late"))).toBe("계정 정보를 13:40 이후로 못 받고 있습니다");
+  expect(gapLine(gap("late", []))).toBe("계정 정보를 못 받고 있습니다");
+  expect(gapLine(gap("off"))).toBe("opencodex가 꺼져 있습니다");
+  // Before the first answer a failed reading still counts as loading.
+  expect([null, gap(null, []), gap("late", []), gap(null)].map(isUnread)).toEqual([true, true, false, false]);
 });
 
 test("every window that opencodex reports has a row", () => {

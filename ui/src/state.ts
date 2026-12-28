@@ -147,12 +147,13 @@ export function providerNotice(prov: ProviderDef, snapshot: HubSnapshot, account
   return accounts.length > 1 && usable.length === 1 && used >= NEAR_LIMIT ? t("notice.lastOne", { name: prov.name, used }) : "";
 }
 
-/** Why there is no fresh answer: the way to the Hub, or the Hub itself. Never to be taken for used-up accounts. */
-export function hubNotice(error: string, fetchedAt?: string | null): string {
-  const status = Number(error.match(/^err:http:(\d+)/)?.[1]);
-  const what = error.startsWith("err:connect:") ? "notice.unreachable" : status >= 500 ? "notice.hubSilent" : "";
-  if (!what) return "";
-  const time = fetchedAt ? clock(Date.parse(fetchedAt)) : "";
-  const last = time ? t("notice.lastAnswer", { time }) : "";
-  return [t(what), last].filter(Boolean).join(" · ");
+/** Nothing has been read yet, and that is not worth a word yet. */
+export const isUnread = (snapshot: HubSnapshot | null): boolean =>
+  !snapshot || Boolean(snapshot.error && !snapshot.trouble && !Object.keys(snapshot.providers ?? {}).length);
+
+/** What a gap in the readings means for the person: old values, or an opencodex that does not run. */
+export function gapLine(snapshot: HubSnapshot): string {
+  if (snapshot.trouble === "off") return t("gap.off");
+  const last = Object.keys(snapshot.providers ?? {}).length ? Date.parse(snapshot.fetchedAt ?? "") : NaN;
+  return Number.isNaN(last) ? t("gap.none") : t("gap.late", { time: clock(last) });
 }

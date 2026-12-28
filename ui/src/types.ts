@@ -118,7 +118,10 @@ export interface ProviderOut {
 export interface HubSnapshot {
   fetchedAt?: string | null;
   authSource?: string | null;
+  /** Why the last reading failed. The values are those of the one before. */
   error?: string | null;
+  /** What to say about that: nothing at first, `late` after minutes without accounts, `off` when opencodex does not run. */
+  trouble?: "error" | "late" | "off" | null;
   providers?: Partial<Record<ProviderId, HubAccount[]>> | null;
   out?: Partial<Record<ProviderId, ProviderOut>> | null;
   /** The models each program can ask the Hub for. */

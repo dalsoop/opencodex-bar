@@ -74,11 +74,12 @@ test("a refused account blocks the refused family only, and another account is o
   expect(blocked(program({ model: "sonnet" }), snap(refused))).toBeNull();
 });
 
-test("an unreachable Hub cuts off only the programs that use it, and a missing key of this app nobody", () => {
-  const cut = snap([account("a001")], { error: "err:connect:timeout" });
-  expect(blocked(program(), cut)).toMatchObject({ mark: "끊김", ways: [{ kind: "route" }] });
-  expect(blocked(program({ route: "own" }), cut)).toBeNull();
-  expect(blocked(program(), snap([account("a001")], { error: "err:no_auth_key" }))).toBeNull();
+test("an opencodex that is off stops only the programs that use it, and accounts that do not come stop nobody", () => {
+  const without = (trouble: HubSnapshot["trouble"]) => snap([account("a001")], { error: "err:http:502", trouble });
+  expect(blocked(program(), without("off"))).toMatchObject({ mark: "꺼짐", title: "opencodex가 꺼져 있습니다", ways: [{ kind: "route" }] });
+  expect(blocked(program({ route: "own" }), without("off"))).toBeNull();
+  expect(whyNotEverywhere(without("off"), model("astra"))).toBe("opencodex가 켜지면 바꿀 수 있습니다.");
+  for (const trouble of ["late", "error", null] as const) expect(blocked(program(), without(trouble))).toBeNull();
 });
 
 test("a choice for everybody needs the Hub's offer and leaves the entries of others alone", () => {

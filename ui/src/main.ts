@@ -16,6 +16,7 @@ import {
   resolveProviders,
 } from "./providers";
 import {
+  askOwn,
   hasPrograms,
   leavePrograms,
   programsMark,
@@ -28,9 +29,10 @@ import {
   accountState,
   canSwitchTo,
   figure,
-  hubNotice,
+  gapLine,
   isBlocked,
   isOldReading,
+  isUnread,
   needsPerson,
   providerNotice,
   readingNote,
@@ -177,7 +179,7 @@ async function doSwitch(prov: ProviderId, account: HubAccount, name: string): Pr
   renderMain();
   try {
     currentSnapshot = await switchAccount(prov, account.idSuffix ?? "");
-    notice = currentSnapshot.error ? "" : t("notice.switched", { name });
+    notice = t(currentSnapshot.error ? "notice.switchedUnread" : "notice.switched", { name });
   } catch (e) {
     notice = translateBackendError(e);
   }
@@ -302,16 +304,31 @@ function banner(text: string, more = "", ...ways: HTMLElement[]): HTMLElement {
   return box;
 }
 
-function hubBanner(error: string): HTMLElement {
+/** Why there are no fresh accounts. A short gap has no line: the time in the footer tells the age of what is shown. */
+function hubBanner(snap: HubSnapshot): HTMLElement | null {
+  if (!snap.trouble) return null;
+  const error = snap.error ?? "";
   const reason = translateBackendError(error);
-  const said = hubNotice(error, hasHubData() ? currentSnapshot?.fetchedAt : null);
-  const [line, ...rest] = said ? [said] : reason.split(/(?<=\.)\s/);
-  const more = said ? reason : rest.join(" ");
-  if (error === "err:no_auth_key") return banner(line, more);
+  if (snap.trouble !== "error") {
+    const box = banner(gapLine(snap), "", ...[snap.trouble === "off" ? askOwn(host) : null].filter((way) => way !== null));
+    if (snap.trouble === "off") box.classList.add("bad");
+    else box.setAttribute("role", "status");
+    if (reason) box.title = reason;
+    return box;
+  }
+  const [line, ...rest] = reason.split(/(?<=\.)\s/);
+  const more = rest.join(" ");
+  if (error === "err:no_auth_key") return badBanner(line, more);
   const open = el("button", "way", t("way.open"));
   open.type = "button";
   open.onclick = () => openExternalUrl(`${hubBaseUrl()}/`).catch(() => {});
-  return banner(line, more, open);
+  return badBanner(line, more, open);
+}
+
+function badBanner(...parts: Parameters<typeof banner>): HTMLElement {
+  const box = banner(...parts);
+  box.classList.add("bad");
+  return box;
 }
 
 function renderDetail(prov: ProviderDef | undefined): void {
@@ -320,11 +337,8 @@ function renderDetail(prov: ProviderDef | undefined): void {
 }
 
 function drawDetail(root: HTMLElement, prov: ProviderDef | undefined): void {
-  if (currentSnapshot?.error) {
-    const box = hubBanner(currentSnapshot.error);
-    box.classList.add("bad");
-    root.append(box);
-  }
+  const said = currentSnapshot && hubBanner(currentSnapshot);
+  if (said) root.append(said);
   if (!prov) return;
   root.style.setProperty("--brand", prov.color);
 
@@ -350,8 +364,9 @@ function drawDetail(root: HTMLElement, prov: ProviderDef | undefined): void {
   root.append(idrow);
 
   if (!accs.length) {
-    const missing = !currentSnapshot ? "pws.accountsLoading" : hasHubData() ? "pws.noAccounts" : "pws.accountsLoadFailed";
-    root.append(el("div", "empty", t(missing)));
+    const missing = isUnread(currentSnapshot) ? "pws.accountsLoading" : hasHubData() ? "pws.noAccounts" : "pws.accountsLoadFailed";
+    // The line above says it already.
+    if (!said || hasHubData()) root.append(el("div", "empty", t(missing)));
     return;
   }
   const line = currentSnapshot && providerNotice(prov, currentSnapshot, accs);

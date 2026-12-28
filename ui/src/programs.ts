@@ -3,7 +3,7 @@ import {
   PROGRAMS,
   answering,
   blocked,
-  isCut,
+  isOff,
   lastAnswer,
   mapChange,
   modelName,
@@ -61,6 +61,16 @@ export function programsMark(snap: HubSnapshot | null): HTMLElement | null {
   const mark = states.map((s) => blocked(s, snap)?.mark).find(Boolean);
   if (mark) return el("span", "mark", mark);
   return mapChange(snap) ? el("span", "mark", t("mark.changed")) : null;
+}
+
+/** Asks whether the program that opencodex leaves without an answer shall go back to its own sign-in. */
+export function askOwn(host: Host): HTMLElement | null {
+  const state = states.find((s) => blocked(s, host.snapshot())?.ways[0]?.kind === "route");
+  return state ? button("way", t("prog.toOwn"), "to-own", () => {
+    host.showPrograms();
+    shown = state.client;
+    open(host, { kind: "route", to: "own" });
+  }) : null;
 }
 
 /** Forgets the open question when the tab is left. */
@@ -252,7 +262,7 @@ function factsCard(state: ClientState, snap: HubSnapshot | null): HTMLElement {
     return factsWith("", [
       asked,
       [t("fact.served"), last.served, el("span", "s", other ? t("fact.insteadOf", { model: last.asked }) : t("fact.allMacs", { time: clock(last.at) }))],
-      [t("fact.account"), last.name, last.account && !isCut(snap) ? el("span", "s", figure(last.account, last.provider)) : null],
+      [t("fact.account"), last.name, last.account ? el("span", "s", figure(last.account, last.provider)) : null],
     ]);
   }
   const { provider } = answering(state, snap);
@@ -339,7 +349,7 @@ function modelList(host: Host, state: ClientState): HTMLElement[] {
   const snap = host.snapshot();
   const models = modelsFor(snap, state.client);
   const head = box("head", el("h2", "", t("prog.models")));
-  if (!models.length) return [head, el("p", "note pad", t(!snap ? "pws.accountsLoading" : isCut(snap) ? "pick.cut" : "prog.noModels"))];
+  if (!models.length) return [head, el("p", "note pad", t(isOff(snap) ? "pick.off" : !snap || snap.error ? "pws.accountsLoading" : "prog.noModels"))];
   const now = state.route === "other" ? undefined : answering(state, snap).model;
   const list = el("div", "models");
   for (const provider of new Set(models.map((m) => m.provider))) {

@@ -1,5 +1,5 @@
 import { t } from "./i18n";
-import { clock, displayName, getProviderDef } from "./providers";
+import { displayName, getProviderDef } from "./providers";
 import { accountState, canSwitchTo, outLine } from "./state";
 import type {
   Answered,
@@ -53,8 +53,8 @@ export const mapChange = (snap: Snap): MapChange | null => snap?.modelMap?.bar ?
 /** Whether the Hub lets this app change its model map. */
 export const canChangeMap = (snap: Snap): boolean => snap?.modelMap != null && "bar" in snap.modelMap;
 
-/** The Hub cannot be asked now. A missing key or a refused one is a matter of this app alone. */
-export const isCut = (snap: Snap): boolean => /^err:(connect:|http:5)/.test(snap?.error ?? "");
+/** opencodex does not run. That this app gets no accounts says nothing about the programs. */
+export const isOff = (snap: Snap): boolean => snap?.trouble === "off";
 
 /** The model that answers a program's new sessions, as far as its settings and the Hub's map tell. */
 export function answering(state: ClientState, snap: Snap): { model?: HubModel; provider: ProviderId } {
@@ -89,10 +89,7 @@ export function blocked(state: ClientState, snap: Snap): Block | null {
   if (state.trouble || state.route !== "opencodex" || !snap) return null;
   const program = PROGRAMS[state.client].name;
   const toOwn: Way = { kind: "route", label: t("prog.toOwn") };
-  if (isCut(snap)) {
-    const since = snap.fetchedAt ? t("block.cutSince", { time: clock(Date.parse(snap.fetchedAt)) }) : "";
-    return { mark: t("mark.cut"), title: [t("block.cut"), since].filter(Boolean).join(" · "), why: t("block.cutWhy", { program }), ways: [toOwn] };
-  }
+  if (isOff(snap)) return { mark: t("mark.off"), title: t("gap.off"), why: t("block.offWhy", { program }), ways: [toOwn] };
   const { provider, model } = answering(state, snap);
   const accounts = accountsOf(snap, provider);
   const name = getProviderDef(provider).name;
@@ -161,7 +158,7 @@ export function shorterWindow(snap: Snap, from: string, to: HubModel): number | 
 
 /** Why the chosen model cannot answer on every computer; empty when it can. */
 export function whyNotEverywhere(snap: Snap, to: HubModel): string {
-  if (isCut(snap)) return t("pick.cut");
+  if (isOff(snap)) return t("pick.off");
   if (!canChangeMap(snap)) return t("pick.notOffered");
   if (mapChange(snap)) return t("pick.undoFirst");
   if (!replaceable(snap, to, null).length) return t("pick.nothingToReplace");
