@@ -3,7 +3,6 @@ import {
   DEFAULT_HUB,
   DEFAULT_PINNED,
   countAccounts,
-  quotaTone,
   resolveProviders,
 } from "./providers";
 import {
@@ -234,8 +233,9 @@ function renderHud(): void {
     num.textContent = count > 9 ? "9+" : String(count);
 
     const fill = document.createElement("span");
-    fill.className = `ob-hud-fill ${quotaTone(pct)}`;
+    fill.className = "ob-hud-fill";
     fill.style.width = `${pct}%`;
+    fill.style.background = prov.color;
 
     const bar = document.createElement("span");
     bar.className = "ob-hud-bar";

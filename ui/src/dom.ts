@@ -40,7 +40,16 @@ export function providerIcon(id: ProviderId, live = true): HTMLSpanElement {
   return svgSpan(live ? "prov-ico" : "prov-ico off", getProviderIconSvg(id));
 }
 
-/** A meter of the used share. A little use still shows, as in opencodex; none stays empty. */
+/** Draws a pane again and keeps the keyboard's place in it, by the `data-key` of the part that had it. */
+export function redraw(root: HTMLElement, draw: () => void): void {
+  const at = document.activeElement;
+  const key = at instanceof HTMLElement && root.contains(at) ? at.dataset.key : undefined;
+  root.innerHTML = "";
+  draw();
+  if (key) root.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+}
+
+/** A meter of the used share, in the `--brand` of what it stands in. A little use still shows; none stays empty. */
 export function bar(used: number, tone: Tone, className = ""): HTMLDivElement {
   const track = el("div", `bar ${tone} ${className}`.trim());
   const fill = el("i");

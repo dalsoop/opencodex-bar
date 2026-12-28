@@ -1,21 +1,6 @@
 import { t } from "./i18n";
-import { WARN_PERCENT, ago, clock, countdown, quotaPools, toMs, type Tone } from "./providers";
-import type { AccountFlag, HubAccount, HubSnapshot, ProviderDef } from "./types";
-
-/** opencodex's colour for each state of an account. */
-const FLAG_TONE: Readonly<Record<AccountFlag, Tone>> = {
-  ok: "ok",
-  warning: "warn",
-  stale: "off",
-  refused: "bad",
-  quotaExhausted: "bad",
-  quotaFull: "warn",
-  rateLimited: "warn",
-  quotaLimited: "warn",
-  verify: "warn",
-  reauth: "warn",
-  paused: "off",
-};
+import { ago, clock, countdown, displayName, headline, quotaPools, toMs } from "./providers";
+import type { HubAccount, HubSnapshot, ProviderDef, ProviderId, ProviderOut } from "./types";
 
 const PAUSE_REASONS: Readonly<Record<string, string>> = {
   organization_disabled: "organizationDisabled",
@@ -41,9 +26,11 @@ export function canSwitchTo(account: HubAccount, several: boolean): boolean {
   );
 }
 
+/** Whether an account comes back only when a person does something. */
+export const needsPerson = ({ flag }: HubAccount): boolean => ["refused", "reauth", "verify", "paused"].includes(flag);
+
 export interface AccountState {
   word: string;
-  tone: Tone;
   /** Why, since when and until when, for an account that cannot go on. */
   why: string;
   /** What opencodex's own accounts page helps with. */
@@ -53,7 +40,7 @@ export interface AccountState {
 export function accountState(account: HubAccount): AccountState {
   const { flag, refused, backAt } = account;
   const auto = account.hub?.pauseDetails;
-  const state = { word: t(`acctTable.flag.${flag}`), tone: FLAG_TONE[flag], why: "", way: t("way.look") };
+  const state = { word: t(`acctTable.flag.${flag}`), why: "", way: t("way.look") };
   switch (flag) {
     case "refused": {
       const model = familyName(refused?.model ?? "");
@@ -95,6 +82,13 @@ export function accountState(account: HubAccount): AccountState {
   }
 }
 
+/** The one thing about an account that matters now: what is used, when it returns, or what is wrong with it. */
+export function figure(account: HubAccount, provider: ProviderId): string {
+  if (isBlocked(account)) return account.backAt ? t("quota.resetsAt", { when: clock(account.backAt) }) : accountState(account).word;
+  const lead = headline(account, provider);
+  return lead ? t("quota.usedPercent", { pct: Math.round(lead.used) }) : t("acctTable.flag.stale");
+}
+
 /** A quota older than this shows when it was read: the Hub does not ask for accounts whose sign-in that could cost. */
 const OLD_AFTER_MS = 15 * 60 * 1000;
 
@@ -119,40 +113,49 @@ export function readingNote(account: HubAccount): string {
   return last;
 }
 
-export interface Notice {
-  text: string;
-  tone: Tone;
-}
-
-/** What a refresh begun at `since` brought for the accounts it asked for. */
-export function refreshResult(snapshot: HubSnapshot, accounts: readonly HubAccount[], since: number): Notice {
-  if (snapshot.error) return { text: t("codexAuth.quotaRefreshFailed"), tone: "warn" };
+/** What a refresh begun at `since` brought for the accounts it asked for, `before` being what they were. */
+export function refreshResult(snapshot: HubSnapshot, before: readonly HubAccount[], accounts: readonly HubAccount[], since: number): string {
+  if (snapshot.error) return t("codexAuth.quotaRefreshFailed");
+  const usedUp = (a: HubAccount): boolean => isBlocked(a) && !needsPerson(a);
+  const was = new Set(before.filter(usedUp).map((a) => a.idSuffix));
+  const asked = accounts.filter((a) => was.has(a.idSuffix));
+  const lifted = asked.filter((a) => a.usable);
+  if (lifted.length) return t("refresh.lifted", { names: lifted.map(displayName).join(", ") });
   const failed = accounts.filter((a) => a.flag !== "paused" && a.quotaFailure).length;
   // The Hub answers a refresh right after another one with the reading of that one.
   const renewed = accounts.filter((a) => !a.quotaFailure && toMs(a.quota?.updatedAt ?? 0) >= since - 15_000).length;
-  if (!failed) return { text: t("pws.quotaCheckCompleted"), tone: "ok" };
-  return { text: t("reading.partly", { total: renewed + failed, renewed }), tone: "warn" };
+  if (failed) return t("reading.partly", { total: renewed + failed, renewed });
+  const still = asked.filter(usedUp);
+  if (!still.length) return t("pws.quotaCheckCompleted");
+  const first = Math.min(...still.map((a) => a.backAt ?? Infinity));
+  const when = Number.isFinite(first) ? ` · ${t(still.length > 1 ? "notice.firstBack" : "quota.resetsAt", { time: clock(first), when: clock(first) })}` : "";
+  return t("refresh.still") + when;
 }
 
+/** That no account of a provider can go on, and when the first one can again. */
+export function outLine(name: string, out: ProviderOut): string {
+  const first = out.backAt ? ` · ${t("notice.firstBack", { time: clock(out.backAt) })}` : "";
+  return t(out.usedUp ? "notice.allUsedUp" : "notice.noneUsable", { name }) + first;
+}
+
+/** From this share on the last usable account is worth a line. */
+const NEAR_LIMIT = 80;
+
 /** The one line above a provider's accounts: none can go on, or the last one nears its limit. */
-export function providerNotice(prov: ProviderDef, snapshot: HubSnapshot, accounts: readonly HubAccount[]): Notice | null {
+export function providerNotice(prov: ProviderDef, snapshot: HubSnapshot, accounts: readonly HubAccount[]): string {
   const out = snapshot.out?.[prov.id];
-  if (out) {
-    const first = out.backAt ? ` · ${t("notice.firstBack", { time: clock(out.backAt) })}` : "";
-    return { text: t(out.usedUp ? "notice.allUsedUp" : "notice.noneUsable", { name: prov.name }) + first, tone: "bad" };
-  }
+  if (out) return outLine(prov.name, out);
   const usable = accounts.filter((a) => a.usable);
   const used = Math.round(usable[0]?.usedPercent ?? 0);
-  if (accounts.length > 1 && usable.length === 1 && used >= WARN_PERCENT) {
-    return { text: t("notice.lastOne", { name: prov.name, used }), tone: "warn" };
-  }
-  return null;
+  return accounts.length > 1 && usable.length === 1 && used >= NEAR_LIMIT ? t("notice.lastOne", { name: prov.name, used }) : "";
 }
 
 /** Why there is no fresh answer: the way to the Hub, or the Hub itself. Never to be taken for used-up accounts. */
-export function hubNotice(error: string, fetchedAt?: string | null): string {
+export function hubNotice(error: string, fetchedAt?: string | null): { line: string; more: string } | null {
   const status = Number(error.match(/^err:http:(\d+)/)?.[1]);
   const what = error.startsWith("err:connect:") ? "notice.unreachable" : status >= 500 ? "notice.hubSilent" : "";
-  if (!what) return "";
-  return [t(what), fetchedAt ? t("notice.lastAnswer", { time: clock(Date.parse(fetchedAt)) }) : ""].filter(Boolean).join(" ");
+  if (!what) return null;
+  const time = fetchedAt ? clock(Date.parse(fetchedAt)) : "";
+  const last = time ? t("notice.lastAnswer", { time }) : "";
+  return { line: [t(what), last].filter(Boolean).join(" · "), more: t("notice.notQuota") };
 }

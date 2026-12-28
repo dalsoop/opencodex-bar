@@ -123,7 +123,8 @@ export function countdown(resetAt?: number | null): string {
 
 /**
  * When a window resets, as opencodex says it: always the time left in its account table (a named pool), and for a
- * window outside the table the date too, unless the reset is near (`formatResetFuture` in its QuotaBars.tsx).
+ * window outside the table the date too, unless the reset is near (`formatResetFuture` in its QuotaBars.tsx). The year
+ * is left out: no window is that long, and in the last days of December it would not fit the line.
  */
 export function resetText(resetAt: number | null | undefined, inTable: boolean): string {
   const time = countdown(resetAt);
@@ -136,8 +137,7 @@ export function resetText(resetAt: number | null | undefined, inTable: boolean):
   const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(getLocale(), options).format(at);
   const clock = format({ hour: "2-digit", minute: "2-digit", hour12: false });
   if (days < 2) return t(days ? "quota.resetsTomorrow" : "quota.resetsToday", { time: clock });
-  const year = at.getFullYear() === now.getFullYear() ? undefined : "numeric";
-  return t("quota.resetsAt", { when: `${format({ day: "numeric", month: "short", year })}, ${clock}` });
+  return t("quota.resetsAt", { when: `${format({ day: "numeric", month: "short" })}, ${clock}` });
 }
 
 /** A moment as the clock shows it, with the day when that is not today. */
@@ -157,10 +157,9 @@ export function ago(time: number): string {
   return t("time.daysAgo", { n: Math.floor(minutes / 1440) });
 }
 
-/** From this share on, rounded, opencodex shows a quota in amber (`QUOTA_WARN_THRESHOLD` in its QuotaBars.tsx). */
-export const WARN_PERCENT = 80;
-export type Tone = "ok" | "warn" | "bad" | "off";
-export const quotaTone = (used: number): Tone => (Math.round(used) >= WARN_PERCENT ? "warn" : "ok");
+/** The colour of a meter: the provider's own, grey once all is used or for a paused account, red for a lost sign-in. */
+export type Tone = "brand" | "bad" | "off";
+export const quotaTone = (used: number): Tone => (Math.round(used) >= 100 ? "off" : "brand");
 
 export interface QuotaRow {
   label: string;
@@ -240,8 +239,8 @@ export function headline(account: HubAccount, provider: ProviderId): QuotaRow | 
 }
 
 /** As opencodex names an account, with a number for one that has no name. */
-export function displayName(account: HubAccount, index: number): string {
-  return (account.label ?? account.email ?? "").trim() || t("pws.accountOrdinal", { count: index + 1 });
+export function displayName(account: HubAccount): string {
+  return (account.label ?? account.email ?? "").trim() || t("pws.accountOrdinal", { count: account.ordinal ?? 1 });
 }
 
 export function countAccounts(snapshot?: HubSnapshot | null): number {

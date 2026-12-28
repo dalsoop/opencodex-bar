@@ -56,7 +56,7 @@ test("the model that answers follows the Hub's map only for requests that reach 
 
 test("all accounts used up: it says until when and offers the newest other model, never Grok", () => {
   const block = blocked(program(), snap(used))!;
-  expect(block).toMatchObject({ mark: "막힘", title: "Claude 계정 2개를 모두 사용했습니다", why: "가장 빠른 초기화는 15:00(1시간 뒤)입니다." });
+  expect(block).toMatchObject({ mark: "막힘", title: "Claude 모두 사용함 · 가장 빠른 초기화 15:00", why: "가장 빠른 초기화는 15:00(1시간 뒤)입니다." });
   expect(block.ways[0]).toMatchObject({ kind: "go-on", label: "gpt-6.3-astra로 계속하기" });
   const onlyGrok = snap(used, { models: { claude: claude.filter((m) => m.provider !== "openai") } });
   expect(suggestion("claude", onlyGrok, "anthropic")).toBeUndefined();

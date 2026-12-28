@@ -28,7 +28,7 @@
 
 ## Three tabs
 
-- **Accounts**: what is used of each subscription, and which account is in use.
+- **Accounts**: one line per account, in the order in which OpenCodex uses them: the one in use, the next ones, then those that come back later, the paused ones last. Point at a line, or go to it with the keyboard, for every quota, its reset and the reason of a block.
 - **Programs**: whether Claude Code and Codex on this computer go through OpenCodex or straight to their own provider, and which model answers. When an account is refused, all accounts are used up or OpenCodex is down, the tab says so and offers the way on. Every change asks first and can be undone.
 - **Coupons**: the usage resets of all accounts, the one that expires first at the top.
 
@@ -179,13 +179,13 @@ After a switch the app reads the accounts back and says so only when the Hub has
 <details>
 <summary><b>Same words and rules as OpenCodex</b></summary>
 
-The popover shows an account as OpenCodex's own account list does: the used share, the same states, colours and words. The words are generated from OpenCodex's source into `ui/public/locales/opencodex.*.json`. Take them again before a release:
+The popover shows an account with the used share, the states and the words of OpenCodex's own account list. The colours are the app's own: a bar has the colour of its provider and turns grey when the account cannot go on. The words are generated from OpenCodex's source into `ui/public/locales/opencodex.*.json`. Take them again before a release:
 
 ```bash
 bun run words            # from the latest OpenCodex release, or name a tag
 ```
 
-The rules behind the states are in `src-tauri/src/hub.rs`, with tests. The command stops when OpenCodex changes the share from which it warns.
+The rules behind the states and the order of the accounts are in `src-tauri/src/hub.rs`, with tests. The order follows OpenCodex's default for each provider: one account until it is used up, then the next one; for Codex the least used one.
 
 </details>
 

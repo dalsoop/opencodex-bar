@@ -63,12 +63,12 @@ export function allTickets(snapshot: HubSnapshot | null): { held: HeldTicket[]; 
   const held: HeldTicket[] = [];
   const unread: string[] = [];
   for (const provider of Object.keys(WORDS)) {
-    (snapshot?.providers?.[provider] ?? []).forEach((account, i) => {
-      const name = displayName(account, i);
+    for (const account of snapshot?.providers?.[provider] ?? []) {
+      const name = displayName(account);
       const tickets = heldTickets(account);
       if (tickets) held.push(...tickets.map((ticket) => ({ provider, account, name, ticket })));
       else unread.push(`${getProviderDef(provider).name} ${name}`);
-    });
+    }
   }
   held.sort((a, b) => (a.ticket.endsAt ?? Infinity) - (b.ticket.endsAt ?? Infinity));
   return { held, unread };

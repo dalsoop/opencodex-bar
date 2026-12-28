@@ -260,7 +260,7 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
                 out_parts.push(format!("{} {}", name, out.back_at.map_or(words.out.to_string(), local_time)));
             }
         }
-        slots.push(BarSlot { used_percent: used, blocked: blocked.is_some(), all_out: out.is_some(), usable_count: usable, brand_rgb: brand_rgb(pid) });
+        slots.push(BarSlot { used_percent: used, needs_reauth: blocked == Some(Flag::Reauth), usable_count: usable, brand_rgb: brand_rgb(pid) });
     }
     let stale = snap.map(|s| s.error.is_some()).unwrap_or(true);
     let img = render_tray_image(&slots, stale);
@@ -791,8 +791,7 @@ pub fn run() {
                     .iter()
                     .map(|p| BarSlot {
                         used_percent: None,
-                        blocked: false,
-                        all_out: false,
+                        needs_reauth: false,
                         usable_count: 0,
                         brand_rgb: brand_rgb(p),
                     })

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { translateBackendError } from "../src/i18n";
 import { headline, quotaPools } from "../src/providers";
-import { accountState, canSwitchTo, hubNotice, isOldReading, providerNotice, readingNote, refreshResult } from "../src/state";
+import { accountState, canSwitchTo, figure, hubNotice, isOldReading, providerNotice, readingNote, refreshResult } from "../src/state";
 import type { AccountFlag, HubAccount, HubSnapshot } from "../src/types";
 import recorded from "./hub-accounts.json";
 import { useKorean } from "./locale";
@@ -39,7 +39,6 @@ test("a refused account says which model since when, and what is known of others
   const refused = (passes: string | null) => accountState(account("refused", { refused: { model: "opus", since: at(12, 7), passes } }));
   expect(refused(null)).toMatchObject({
     word: "요청 거부됨",
-    tone: "bad",
     why: "12:07부터 제공자가 Opus 요청을 거부합니다. 언제 풀리는지는 알려주지 않습니다. 다른 모델은 확인되지 않았습니다.",
   });
   expect(refused("haiku").why).toEndWith("Haiku 요청은 통과합니다.");
@@ -85,26 +84,44 @@ test("numbers of an earlier time say so, why no new ones came, and from when the
 test("a refresh counts what it renewed and is no success while an account stayed old", () => {
   const read = (updatedAt: number, quotaFailure?: string) => account("ok", { quota: { weeklyPercent: 1, updatedAt }, quotaFailure });
   const three = [read(now), read(now - 5_000), read(at(12, 7), "rate_limited")];
-  expect(refreshResult({}, three, now)).toEqual({ text: "3개 중 2개 갱신", tone: "warn" });
+  expect(refreshResult({}, three, three, now)).toBe("3개 중 2개 갱신");
   // Accounts that are paused or that nobody asks for do not count.
-  expect(refreshResult({}, [read(now), read(at(9)), account("paused", { quotaFailure: "rate_limited" })], now)).toEqual({ text: "할당량 확인 완료", tone: "ok" });
-  expect(refreshResult({ error: "err:http:502" }, three, now).tone).toBe("warn");
+  const asked = [read(now), read(at(9)), account("paused", { quotaFailure: "rate_limited" })];
+  expect(refreshResult({}, asked, asked, now)).toBe("할당량 확인 완료");
+  expect(refreshResult({ error: "err:http:502" }, three, three, now)).toBe("할당량 재조회에 실패했습니다");
+});
+
+test("a refresh says of an account that was used up whether it can go on again, or until when not", () => {
+  const full = (idSuffix: string, hour: number) => account("quotaExhausted", { idSuffix, label: idSuffix, backAt: at(hour), quota: { fiveHourPercent: 100, updatedAt: now } });
+  const free = (idSuffix: string) => account("ok", { idSuffix, label: idSuffix, quota: { weeklyPercent: 0, updatedAt: now } });
+  const before = [full("a001", 17), full("b002", 19), free("c003")];
+  expect(refreshResult({}, before, [free("a001"), full("b002", 19), free("c003")], now)).toBe("다시 사용할 수 있음: a001");
+  expect(refreshResult({}, before, before, now)).toBe("아직 소진 상태 · 가장 빠른 초기화 17:00");
+  expect(refreshResult({}, before.slice(1), before.slice(1), now)).toBe("아직 소진 상태 · 19:00 초기화");
+});
+
+test("the line of an account has one figure: what is used, when it returns, or what is wrong", () => {
+  const quota = { fiveHourPercent: 12, weeklyPercent: 71.4 };
+  expect(figure(account("ok", { quota, usedPercent: 71.4 }), "anthropic")).toBe("71% 사용");
+  expect(figure(account("quotaExhausted", { quota, usedPercent: 100, backAt: at(17, 10) }), "anthropic")).toBe("17:10 초기화");
+  expect(figure(account("quotaExhausted", { backAt: at(20, 0, 30) }), "anthropic")).toBe("12월 30일 20:00 초기화");
+  expect((["rateLimited", "refused", "reauth", "paused", "stale"] as const).map((flag) => figure(account(flag), "anthropic"))).toEqual(["요청 제한", "요청 거부됨", "재로그인 필요", "일시 중지", "할당량 미확인"]);
 });
 
 test("one line says that a provider is all used up, or that its last account nears the limit", () => {
-  const line = (snapshot: HubSnapshot, accounts: HubAccount[] = []) => providerNotice(claude, snapshot, accounts)?.text;
+  const line = (snapshot: HubSnapshot, accounts: HubAccount[] = []) => providerNotice(claude, snapshot, accounts);
   expect(line({ out: { anthropic: { usedUp: true, backAt: at(17, 20) } } })).toBe("Claude 모두 사용함 · 가장 빠른 초기화 17:20");
   expect(line({ out: { anthropic: { usedUp: false } } })).toBe("사용할 수 있는 Claude 계정 없음");
   const left = (used: number) => [account("paused"), account("ok", { usedPercent: used })];
   expect(line({}, left(79.6))).toBe("마지막 남은 Claude 계정이 80% 사용 중");
-  expect([line({}, left(79)), line({}, [account("ok", { usedPercent: 99 })])]).toEqual([undefined, undefined]);
+  expect([line({}, left(79)), line({}, [account("ok", { usedPercent: 99 })])]).toEqual(["", ""]);
 });
 
 test("a Hub that does not answer is not taken for used-up accounts", () => {
   const read = new Date(at(13, 40)).toISOString();
-  expect(hubNotice("err:connect:refused", read)).toBe("허브에 연결할 수 없습니다. 할당량 소진과는 다른 문제입니다. 13:40에 읽은 값을 표시합니다.");
-  expect(hubNotice("err:http:502")).toBe("허브가 답하지 않습니다. 할당량 소진과는 다른 문제입니다.");
-  expect(hubNotice("err:http:401")).toBe("");
+  expect(hubNotice("err:connect:refused", read)).toEqual({ line: "허브에 연결할 수 없음 · 13:40에 읽은 값", more: "할당량 소진과는 다른 문제입니다." });
+  expect(hubNotice("err:http:502")).toMatchObject({ line: "허브가 답하지 않음" });
+  expect(hubNotice("err:http:401")).toBeNull();
 });
 
 test("every window that opencodex reports has a row", () => {

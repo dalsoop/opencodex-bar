@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 import { clock, countdown, displayName, getProviderDef } from "./providers";
-import { accountState, canSwitchTo } from "./state";
+import { accountState, canSwitchTo, outLine } from "./state";
 import type {
   Answered,
   ClientId,
@@ -96,7 +96,7 @@ export function blocked(state: ClientState, snap: Snap): Block | null {
   const toOwn: Way = { kind: "route", label: t("prog.toOwn") };
   if (isCut(snap)) {
     const since = snap.fetchedAt ? t("block.cutSince", { time: clock(Date.parse(snap.fetchedAt)) }) : "";
-    return { mark: t("mark.cut"), title: t("block.cut"), why: [since, t("block.cutWhy", { program })].filter(Boolean).join(" "), ways: [toOwn] };
+    return { mark: t("mark.cut"), title: [t("block.cut"), since].filter(Boolean).join(" · "), why: t("block.cutWhy", { program }), ways: [toOwn] };
   }
   const { provider, model } = answering(state, snap);
   const accounts = accountsOf(snap, provider);
@@ -112,7 +112,7 @@ export function blocked(state: ClientState, snap: Snap): Block | null {
     if (!ways.length) ways.push(toOwn);
     return {
       mark: t("mark.out"),
-      title: t(out.usedUp ? "block.allUsedUp" : "block.noneUsable", { name, count: accounts.length }),
+      title: outLine(name, out),
       why: [back, next || changed ? "" : t("block.noOther")].filter(Boolean).join(" "),
       ways,
     };
@@ -122,28 +122,27 @@ export function blocked(state: ClientState, snap: Snap): Block | null {
   const family = active?.refused?.model;
   const hit = active?.flag === "reauth" || (active?.flag === "refused" && (!model || !family || model.id.includes(family)));
   if (!active || !hit) return null;
-  const nameOf = (a: HubAccount): string => displayName(a, accounts.indexOf(a));
   const other = leastUsed(accounts);
   const said = accountState(active);
   return {
     mark: t("mark.refused"),
-    title: t(active.flag === "reauth" ? "block.signedOut" : "block.refused", { name: nameOf(active) }),
+    title: t(active.flag === "reauth" ? "block.signedOut" : "block.refused", { name: displayName(active) }),
     why: active.flag === "reauth" ? t("block.signedOutWhy") : said.why,
     ways: [
-      ...(other ? [{ kind: "account", label: t("block.switchTo", { name: nameOf(other) }), provider, account: other, name: nameOf(other) } as const] : []),
+      ...(other ? [{ kind: "account", label: t("block.switchTo", { name: displayName(other) }), provider, account: other, name: displayName(other) } as const] : []),
       { kind: "page", label: said.way, provider },
     ],
   };
 }
 
 /** Which model answered last, and with which account, as far as the Hub knows. */
-export function lastAnswer(client: ClientId, snap: Snap): { asked: string; served: string; account?: HubAccount; name: string; at: number } | null {
+export function lastAnswer(client: ClientId, snap: Snap): { asked: string; served: string; provider: ProviderId; account?: HubAccount; name: string; at: number } | null {
   const last: Answered | null | undefined = snap?.answered?.[client];
   if (!last?.served || !last.at) return null;
   const accounts = accountsOf(snap, last.provider ?? "");
-  const index = accounts.findIndex((a) => last.idSuffix && a.idSuffix === last.idSuffix);
-  const name = index < 0 ? getProviderDef(last.provider ?? "").name : displayName(accounts[index], index);
-  return { asked: last.asked ?? "", served: last.served, account: accounts[index], name, at: last.at };
+  const account = accounts.find((a) => last.idSuffix && a.idSuffix === last.idSuffix);
+  const name = account ? displayName(account) : getProviderDef(last.provider ?? "").name;
+  return { asked: last.asked ?? "", served: last.served, provider: last.provider ?? "", account, name, at: last.at };
 }
 
 /** Why a model cannot be chosen for new sessions of this computer; empty when it can. */

@@ -14,11 +14,12 @@ import {
   whyNotHere,
   type Way,
 } from "./connection";
-import { byId, el, providerIcon } from "./dom";
+import { byId, el, providerIcon, redraw } from "./dom";
 import { getLocale, t, translateBackendError } from "./i18n";
 import { clock, displayName, getProviderDef } from "./providers";
-import { accountState } from "./state";
+import { figure } from "./state";
 import { changeClient, changeModelMap, clientStates } from "./tauri";
+import { withTip } from "./tip";
 import type { ClientId, ClientState, HubAccount, HubModel, HubSnapshot, MapWish, ProviderId, Route } from "./types";
 
 /** What the program tab needs of the rest of the window. */
@@ -58,7 +59,7 @@ export async function readPrograms(): Promise<void> {
 /** What the tab says beside its name: that a program gets no answer, or that another model answers for Claude. */
 export function programsMark(snap: HubSnapshot | null): HTMLElement | null {
   const mark = states.map((s) => blocked(s, snap)?.mark).find(Boolean);
-  if (mark) return el("span", "mark bad", mark);
+  if (mark) return el("span", "mark", mark);
   return mapChange(snap) ? el("span", "mark", t("mark.changed")) : null;
 }
 
@@ -141,6 +142,14 @@ function box(className: string, ...parts: (HTMLElement | null)[]): HTMLElement {
   return node;
 }
 
+/** One line that says the rest on the pointer or the keyboard, and what can be pressed beside it. */
+function oneLine(className: string, key: string, text: string, more: string[], ...acts: (HTMLElement | null)[]): HTMLElement {
+  const line = button("line ell", text, key, () => {});
+  const node = box(className, line, ...acts);
+  withTip(node, line, key, el("b", "", text), ...more.filter(Boolean).map((part) => el("p", "note", part)));
+  return node;
+}
+
 function follow(host: Host, state: ClientState, way: Way): void {
   switch (way.kind) {
     case "route":
@@ -162,7 +171,7 @@ function blockBox(host: Host, state: ClientState): HTMLElement | null {
   const block = blocked(state, host.snapshot());
   if (!block) return null;
   const ways = block.ways.map((way, i) => button(i ? "way" : "btn main", way.label, `way-${way.kind}`, () => follow(host, state, way)));
-  const node = box("alert", el("h2", "", block.title), el("p", "", block.why), ask ? null : box("acts", ...ways));
+  const node = box("alert", oneLine("line-row", "block", block.title, [block.why]), ask ? null : box("acts", ...ways));
   node.setAttribute("role", "alert");
   return node;
 }
@@ -175,9 +184,8 @@ function mapBox(host: Host): HTMLElement | null {
   const models = modelsFor(snap, "claude");
   const nameOf = (id: string): string => modelName(models.find((m) => m.id === id) ?? { id, provider: "" });
   const what = change.from === ALL_CLAUDE ? t("map.all", { to: nameOf(change.to) }) : t("map.one", { from: nameOf(change.from), to: nameOf(change.to) });
-  const text = box("done-text", el("b", "", what), el("small", "", t("map.reach", { time: clock(change.at) })));
-  if (change.kept?.length) text.append(el("small", "", t("map.kept", { models: change.kept.map(nameOf).join(", ") })));
-  return box("done map", text, button("btn", t("action.undo"), "undo-map", () => void undoMap(host)));
+  const more = [t("map.reach", { time: clock(change.at) }), change.kept?.length ? t("map.kept", { models: change.kept.map(nameOf).join(", ") }) : ""];
+  return oneLine("done", "map", what, more, button("btn", t("action.undo"), "undo-map", () => void undoMap(host)));
 }
 
 function doneBox(host: Host, state: ClientState): HTMLElement | null {
@@ -185,8 +193,7 @@ function doneBox(host: Host, state: ClientState): HTMLElement | null {
   if (!state.last) return null;
   const { route, model, at } = state.last;
   const what = route ? t(route === "own" ? "done.own" : "done.opencodex") : t("done.model", { model: model ?? "" });
-  const text = box("done-text", el("b", "", what), el("small", "", t("done.here", { time: clock(at) })));
-  return box("done", text, button("btn", t("action.undo"), "undo", () => void undoHere(host, state)));
+  return oneLine("done", "done", what, [t("done.here", { time: clock(at) })], button("btn", t("action.undo"), "undo", () => void undoHere(host, state)));
 }
 
 function routeSwitch(host: Host, state: ClientState): HTMLElement {
@@ -220,37 +227,41 @@ function facts(rows: [string, string, HTMLElement | null][]): HTMLElement {
   return list;
 }
 
+/** The facts of a connection; what there is to say about them comes on the pointer or the keyboard. */
+function factsWith(note: string, rows: [string, string, HTMLElement | null][]): HTMLElement {
+  const card = box("fcard", facts(rows));
+  card.tabIndex = 0;
+  card.dataset.key = "facts";
+  card.setAttribute("role", "group");
+  withTip(card, card, "facts", el("p", "note", note));
+  return card;
+}
+
 function factsCard(state: ClientState, snap: HubSnapshot | null): HTMLElement {
   const asked: [string, string, HTMLElement] = [t("fact.asked"), state.model ?? t("fact.programDefault", { program: program(state) }), el("span", "s", t("fact.newHere"))];
   if (state.route === "other") {
-    return box("fcard", facts([asked, [t("fact.where"), state.other ?? "", null]]), el("p", "note", t("prog.other")));
+    return factsWith(t("prog.other"), [asked, [t("fact.where"), state.other ?? "", null]]);
   }
   if (state.route === "own") {
     const own = t(`route.own.${state.client}`);
-    const signIn = state.signedIn === null ? null : el("span", state.signedIn ? "s ok" : "s bad", t(state.signedIn ? "fact.signedIn" : "fact.notSignedIn"));
+    const signIn = state.signedIn === null ? null : el("span", "s", t(state.signedIn ? "fact.signedIn" : "fact.notSignedIn"));
     const note = state.canOpencodex ? `prog.ownQuota.${state.client}` : "route.noAddress";
-    return box("fcard", facts([asked, [t("fact.where"), own, signIn]]), el("p", "note", t(note)));
+    return factsWith(t(note), [asked, [t("fact.where"), own, signIn]]);
   }
   const last = lastAnswer(state.client, snap);
   if (last) {
     const other = last.asked && last.asked !== last.served;
-    const flag = last.account && !isCut(snap) && accountState(last.account);
-    return box(
-      "fcard",
-      facts([
-        asked,
-        [t("fact.served"), last.served, el("span", "s", other ? t("fact.insteadOf", { model: last.asked }) : clock(last.at))],
-        [t("fact.account"), last.name, flag ? el("span", `s ${flag.tone}`, flag.word) : null],
-      ]),
-      el("p", "note", t("fact.allMacs"))
-    );
+    return factsWith(t("fact.allMacs"), [
+      asked,
+      [t("fact.served"), last.served, el("span", "s", other ? t("fact.insteadOf", { model: last.asked }) : clock(last.at))],
+      [t("fact.account"), last.name, last.account && !isCut(snap) ? el("span", "s", figure(last.account, last.provider)) : null],
+    ]);
   }
   const { provider } = answering(state, snap);
   const accounts = snap?.providers?.[provider] ?? [];
-  const index = accounts.findIndex((a) => a.active);
-  if (index < 0) return box("fcard", facts([asked]));
-  const { word, tone } = accountState(accounts[index]);
-  return box("fcard", facts([asked, [t("fact.active", { name: getProviderDef(provider).name }), displayName(accounts[index], index), el("span", `s ${tone}`, word)]]));
+  const active = accounts.find((a) => a.active);
+  if (!active) return box("fcard", facts([asked]));
+  return box("fcard", facts([asked, [t("fact.active", { name: getProviderDef(provider).name }), displayName(active), el("span", "s", figure(active, provider))]]));
 }
 
 function actions(host: Host, state: ClientState, asked: Ask, label: string): HTMLElement {
@@ -266,11 +277,11 @@ function askRoute(host: Host, state: ClientState, asked: Extract<Ask, { kind: "r
   const own = asked.to === "own";
   const { client } = state;
   const rows = el("dl", "");
-  const row = (label: string, text: string, tone = ""): void => rows.append(el("dt", "", label), el("dd", tone, text));
+  const row = (label: string, text: string, strong = ""): void => rows.append(el("dt", "", label), el("dd", strong, text));
   row(t("ask.running"), t(`ask.running.${client}`));
   if (own && client === "claude") row(t("ask.otherModels"), t("ask.otherModels.claude"));
   if (own) {
-    if (state.signedIn === false) row(t("ask.account"), t(`ask.noSignIn.${client}`), "bad");
+    if (state.signedIn === false) row(t("ask.account"), t(`ask.noSignIn.${client}`), "strong");
     else row(t("ask.account"), t(state.signedIn ? `ask.ownAccount.${client}` : "ask.unknownSignIn"));
   } else {
     row(t("ask.account"), t("ask.hubAccount"));
@@ -341,11 +352,7 @@ function modelList(host: Host, state: ClientState): HTMLElement[] {
     const accounts = snap?.providers?.[provider] ?? [];
     const active = accounts.find((a) => a.active);
     const out = snap?.out?.[provider];
-    const { word, tone } = active ? accountState(active) : { word: "", tone: "off" };
-    const share = active?.flag === "ok" ? t("quota.usedPercent", { pct: Math.round(active.usedPercent ?? 0) }) : word;
-    const side = out
-      ? el("span", "s bad", t(out.usedUp ? "block.usedUpShort" : "block.noneShort"))
-      : el("span", active?.flag === "ok" ? "s" : `s ${tone}`, share);
+    const side = el("span", "s", out ? t(out.usedUp ? "block.usedUpShort" : "block.noneShort") : active ? figure(active, provider) : "");
     list.append(box("mg", providerIcon(provider, !out), el("span", "", getProviderDef(provider).name), side));
     for (const model of models.filter((m) => m.provider === provider)) {
       const on = model.id === now?.id;
@@ -374,22 +381,27 @@ export function renderProgramRail(host: Host): void {
     });
     if (on) row.setAttribute("aria-current", "true");
     const route = state.trouble ? t(`prog.trouble.${state.trouble}.short`) : t(`route.${state.route}`);
-    const sub = box("ri-sub", el("span", "", route), block ? el("span", "mark bad", block.mark) : null);
-    row.append(box("ri-top", providerIcon(PROGRAMS[state.client].provider), el("span", "ri-name ell", program(state))), sub);
+    row.title = [program(state), route, block?.title].filter(Boolean).join(" · ");
+    // The word for it stands on the tab and in the pane: here it would push the name out.
+    const mark = block && el("span", "mark", "!");
+    mark?.setAttribute("aria-label", block?.mark ?? "");
+    row.append(box("ri-top", providerIcon(PROGRAMS[state.client].provider), el("span", "ri-name ell", program(state)), mark));
     list.append(row);
   }
 }
 
 export function renderPrograms(host: Host): void {
   const root = byId<HTMLElement>("view-programs");
-  const key = document.activeElement instanceof HTMLElement && root.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
-  root.innerHTML = "";
+  redraw(root, () => drawPrograms(host, root));
+}
+
+function drawPrograms(host: Host, root: HTMLElement): void {
   const state = current();
   if (!state) return;
   const { provider } = PROGRAMS[state.client];
   root.append(box("idrow", providerIcon(provider), el("span", "id-name ell", program(state))));
   if (problem) {
-    const said = box("notice warn", el("span", "", problem));
+    const said = box("notice", el("span", "", problem));
     said.setAttribute("role", "alert");
     root.append(said);
   }
@@ -413,5 +425,4 @@ export function renderPrograms(host: Host): void {
     ...modelList(host, state),
   ];
   root.append(...parts.filter((part) => part !== null));
-  if (key) root.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 }

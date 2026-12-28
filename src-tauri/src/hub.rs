@@ -138,6 +138,12 @@ pub struct HubAccount {
     #[serde(default)]
     pub back_at: Option<i64>,
     pub refused: Option<Refused>,
+    /// Its place in the Hub's own list, for one that has no name.
+    #[serde(default)]
+    pub ordinal: usize,
+    /// Its place in the order in which the Hub gives out requests, from 1; none while it gets no request.
+    #[serde(default)]
+    pub turn: Option<usize>,
     #[serde(flatten)]
     pub more: More,
 }
@@ -428,7 +434,15 @@ pub fn resolve_creds(cfg: &AppConfig) -> Option<ResolvedCreds> {
 }
 
 fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>, now_ms: i64) -> HashMap<String, Vec<HubAccount>> {
-    for accs in raw.values_mut() {
+    for (provider, accs) in raw.iter_mut() {
+        for (i, a) in accs.iter_mut().enumerate() {
+            a.ordinal = i + 1;
+            a.flag = flag(a, now_ms);
+            a.back_at = back_at(a, now_ms);
+            a.usable = matches!(a.flag, Flag::Ok | Flag::Warning | Flag::Stale);
+            a.used_percent = a.quota.as_ref().and_then(headline);
+        }
+        put_in_order(provider, accs, now_ms);
         for a in accs.iter_mut() {
             if a.id_suffix.is_empty() && !a.id.is_empty() {
                 let chars: Vec<char> = a.id.chars().collect();
@@ -441,13 +455,46 @@ fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>, now_ms: i64) ->
                 row.remove("id");
                 row.remove("slotId");
             }
-            a.flag = flag(a, now_ms);
-            a.back_at = back_at(a, now_ms);
-            a.usable = matches!(a.flag, Flag::Ok | Flag::Warning | Flag::Stale);
-            a.used_percent = a.quota.as_ref().and_then(headline);
         }
     }
     raw
+}
+
+/// Puts the accounts in the order in which the Hub uses them, and those that get no request after them: the used-up
+/// ones by their return, then those that wait for a person, then the paused ones.
+///
+/// The Hub fills one account after the other ("fill-first", `pickNextFillFirstAnthropicAccount` in opencodex's
+/// `anthropic-routing.ts`, `stableGenericRoster` in its `generic-account-failover.ts`): the active one, then round the
+/// ring of the account ids in alphabetical order. Of the Codex accounts it takes the least used one next. A higher
+/// `priority` goes first with both.
+fn put_in_order(provider: &str, accs: &mut [HubAccount], now_ms: i64) {
+    let mut ring: Vec<String> = accs.iter().map(|a| a.id.to_lowercase()).collect();
+    ring.sort();
+    let place = |a: &HubAccount| ring.iter().position(|id| *id == a.id.to_lowercase()).unwrap_or(0);
+    let start = accs.iter().find(|a| a.active).map_or(0, place);
+    let priority = |a: &HubAccount| a.more.get("hub").and_then(|row| row["priority"].as_i64()).unwrap_or(0);
+    let key = |a: &HubAccount| {
+        let group = match a.flag {
+            _ if gets_requests(a, now_ms) => 0,
+            Flag::Paused => 3,
+            Flag::Refused | Flag::Reauth | Flag::Verify => 2,
+            _ => 1,
+        };
+        let used = if provider == "openai" && !a.active { a.used_percent.unwrap_or(0.0).round() as i64 } else { 0 };
+        let round = (place(a) + ring.len() - start) % ring.len();
+        (group, if group == 0 { -priority(a) } else { a.back_at.unwrap_or(i64::MAX) }, used, round)
+    };
+    accs.sort_by_cached_key(key);
+    for (i, a) in accs.iter_mut().enumerate() {
+        a.turn = gets_requests(a, now_ms).then_some(i + 1);
+    }
+}
+
+/// Whether the Hub sends requests to an account. One whose requests the provider refuses still gets them: the Hub
+/// itself calls it healthy.
+fn gets_requests(a: &HubAccount, now_ms: i64) -> bool {
+    let full = a.quota.as_ref().is_some_and(|q| quota_flag(q, now_ms).is_some());
+    a.usable || (a.flag == Flag::Refused && !full && a.health.as_deref().unwrap_or("Healthy") == "Healthy")
 }
 
 #[derive(Deserialize)]
@@ -690,10 +737,6 @@ fn headline(q: &AccountQuota) -> Option<f64> {
         .map(|p| p.clamp(0.0, 100.0))
 }
 
-/// From this share on, rounded, opencodex shows a quota in amber (`QUOTA_WARN_THRESHOLD` in its `QuotaBars.tsx`).
-#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
-pub const WARN_PERCENT: f64 = 80.0;
-
 impl HubSnapshot {
     /// A failed read keeps the last accounts and the time they were read, and says that it failed.
     pub fn or_last(mut self, last: Option<&HubSnapshot>) -> Self {
@@ -795,7 +838,10 @@ mod account_tests {
 
     #[test]
     fn everything_the_reader_sends_reaches_the_window_but_the_account_ids() {
-        let (given, shown) = recorded();
+        let (given, mut shown) = recorded();
+        for accs in shown.values_mut() {
+            accs.sort_by_key(|a| a.ordinal);
+        }
         let mut found = Vec::new();
         lost(&given, &serde_json::to_value(shown).unwrap(), String::new(), &mut found);
         found.retain(|at| !(at.ends_with(".id") || at.ends_with(".hub.slotId")));
@@ -818,11 +864,51 @@ mod account_tests {
     fn all_accounts_out_each_for_its_own_reason() {
         let claude = &recorded().1["anthropic"];
         let states: Vec<_> = claude.iter().map(|a| (a.flag, a.back_at)).collect();
-        assert_eq!(states, [(Flag::QuotaExhausted, Some(1_795_853_400_000)), (Flag::Paused, None), (Flag::Refused, None)]);
+        assert_eq!(states, [(Flag::Refused, None), (Flag::QuotaExhausted, Some(1_795_853_400_000)), (Flag::Paused, None)]);
         assert_eq!(all_out(claude), Some(Out { used_up: false, back_at: Some(1_795_853_400_000) }));
-        assert_eq!(all_out(&claude[..1]).map(|o| o.used_up), Some(true));
+        assert_eq!(all_out(&claude[1..2]).map(|o| o.used_up), Some(true));
         assert_eq!(all_out(&recorded().1["cursor"]), None);
         assert_eq!(all_out(&[]), None);
+    }
+
+    /// The accounts of a provider as they stand in the window: id and turn.
+    fn stand(provider: &str, accs: serde_json::Value) -> Vec<(String, Option<usize>)> {
+        let raw = HashMap::from([(provider.to_string(), serde_json::from_value(accs).unwrap())]);
+        let shown = normalize_accounts(raw, NOW).remove(provider).unwrap();
+        shown.into_iter().map(|a| (a.id_suffix, a.turn)).collect()
+    }
+
+    fn turns(expected: &[(&str, Option<usize>)]) -> Vec<(String, Option<usize>)> {
+        expected.iter().map(|(id, turn)| (id.to_string(), *turn)).collect()
+    }
+
+    #[test]
+    fn accounts_stand_in_the_order_in_which_the_hub_uses_them() {
+        let acc = |id: &str, more: serde_json::Value| {
+            let mut a = serde_json::json!({"id": id, "health": "Healthy"});
+            a.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            a
+        };
+        let used = |percent: i64| serde_json::json!({"quota": {"weeklyPercent": percent, "weeklyResetAt": NOW + 1000 - percent}});
+        // The list's own order says nothing: after the active one the ring of the ids goes on, and starts again.
+        let ring = serde_json::json!([acc("d", used(1)), acc("a", used(2)), acc("c", serde_json::json!({"active": true})), acc("b", used(3))]);
+        assert_eq!(stand("anthropic", ring.clone()), turns(&[("c", Some(1)), ("d", Some(2)), ("a", Some(3)), ("b", Some(4))]));
+        assert_eq!(stand("openai", ring), turns(&[("c", Some(1)), ("d", Some(2)), ("a", Some(3)), ("b", Some(4))]));
+        let codex = serde_json::json!([acc("a", used(50)), acc("b", used(10)), acc("c", serde_json::json!({"active": true}))]);
+        assert_eq!(stand("openai", codex), turns(&[("c", Some(1)), ("b", Some(2)), ("a", Some(3))]));
+        let first = serde_json::json!([acc("a", serde_json::json!({"active": true})), acc("b", serde_json::json!({"hub": {"priority": 5}}))]);
+        assert_eq!(stand("anthropic", first), turns(&[("b", Some(1)), ("a", Some(2))]));
+    }
+
+    #[test]
+    fn accounts_that_get_no_request_stand_last_the_first_to_return_first() {
+        let full = |id: &str, back: i64, active: bool| serde_json::json!({"id": id, "active": active, "health": "Rate limited", "quota": {"fiveHourPercent": 100, "fiveHourResetAt": NOW + back}});
+        let accs = serde_json::json!([
+            {"id": "a", "paused": true}, full("b", 9, true), {"id": "c", "needsReauth": true}, full("d", 5, false), {"id": "e", "health": "Healthy"},
+            {"id": "f", "health": "Healthy", "refused": {"model": "opus", "since": NOW}},
+        ]);
+        // The Hub goes on sending to an account that the provider refuses.
+        assert_eq!(stand("anthropic", accs), turns(&[("e", Some(1)), ("f", Some(2)), ("d", None), ("b", None), ("c", None), ("a", None)]));
     }
 
     #[test]

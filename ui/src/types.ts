@@ -90,6 +90,10 @@ export interface HubAccount {
   usable: boolean;
   /** The one share that stands for the account; null when no quota is known. */
   usedPercent?: number | null;
+  /** Its place in the Hub's own list, from 1. */
+  ordinal?: number;
+  /** Its place in the order in which the Hub gives out requests, from 1; null while it gets no request. */
+  turn?: number | null;
   /** When a used-up account may go on (ms since epoch), as far as that is known. */
   backAt?: number | null;
   /** The provider refuses this account's requests for a model family since then; `passes` went through later. */
