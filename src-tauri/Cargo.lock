@@ -2483,6 +2483,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-opener",
  "tokio",
+ "toml",
 ]
 
 [[package]]

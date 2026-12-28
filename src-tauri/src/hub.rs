@@ -34,6 +34,12 @@ pub struct AppConfig {
     pub sops_file: String,
     #[serde(default)]
     pub sops_key_file: String,
+    /// The address of OpenCodex for Claude Code on this computer, and the command that prints its key. A command, not a
+    /// key: with both, a Claude Code that uses its own sign-in can be connected from the window.
+    #[serde(default)]
+    pub client_base: String,
+    #[serde(default)]
+    pub client_key_command: String,
 }
 
 impl Default for AppConfig {
@@ -49,6 +55,8 @@ impl Default for AppConfig {
             cf_access_client_secret: String::new(),
             sops_file: String::new(),
             sops_key_file: String::new(),
+            client_base: String::new(),
+            client_key_command: String::new(),
         }
     }
 }

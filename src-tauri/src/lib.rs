@@ -1,5 +1,7 @@
 #[cfg(desktop)]
 mod cli;
+#[cfg(desktop)]
+mod clients;
 #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
 mod gujo;
 mod hub;
@@ -10,6 +12,8 @@ use hub::{
     fetch_hub_snapshot, load_config, resolve_creds, save_config, switch_hub_account, AppConfig,
     HubSnapshot, ResolvedCreds,
 };
+#[cfg(desktop)]
+use clients::{Client, ClientState, Clients, Wish};
 #[cfg(desktop)]
 use hub::{Flag, Out};
 #[cfg(desktop)]
@@ -401,6 +405,34 @@ async fn update_config(
     Ok(refresh_inner(&app, &state, false).await)
 }
 
+// Claude Code and Codex run on a computer: a phone has neither, and the window leaves their tab out.
+#[cfg(mobile)]
+#[tauri::command]
+async fn client_states() -> Result<Vec<serde_json::Value>, String> {
+    Ok(Vec::new())
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+async fn change_client() -> Result<Vec<serde_json::Value>, String> {
+    Ok(Vec::new())
+}
+
+/// How the programs of this computer are connected, read from their files every time: others write those too.
+#[cfg(desktop)]
+#[tauri::command]
+async fn client_states(state: State<'_, AppState>) -> Result<Vec<ClientState>, String> {
+    Ok(Clients::of(&state.lock().await.config).states())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn change_client(state: State<'_, AppState>, client: Client, wish: Wish) -> Result<Vec<ClientState>, String> {
+    let clients = Clients::of(&state.lock().await.config);
+    clients.apply(client, wish)?;
+    Ok(clients.states())
+}
+
 // Single full-screen webview on mobile: nothing to open, close or resize.
 #[cfg(mobile)]
 #[tauri::command]
@@ -679,6 +711,8 @@ pub fn run() {
             open_onboarding,
             close_onboarding,
             open_dashboard,
+            client_states,
+            change_client,
         ]);
 
     #[cfg(desktop)]
