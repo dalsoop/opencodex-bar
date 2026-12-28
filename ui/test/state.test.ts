@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { translateBackendError } from "../src/i18n";
 import { headline, planOf, quotaPools } from "../src/providers";
-import { accountState, canSwitchTo, figure, gapLine, isOldReading, isUnread, providerNotice, readingNote, refreshResult } from "../src/state";
+import { accountState, canSwitchTo, figure, gapLine, isOldReading, isUnread, providerNotice, readingNote, refreshResult, rowFigure } from "../src/state";
 import type { AccountFlag, HubAccount, HubSnapshot } from "../src/types";
 import recorded from "./hub-accounts.json";
 import { useKorean } from "./locale";
@@ -104,6 +104,16 @@ test("the line of an account has one figure: what is used, when it returns, or w
   expect(figure(account("quotaExhausted", { quota, usedPercent: 100, backAt: at(17, 10) }), "anthropic")).toBe("17:10 초기화");
   expect(figure(account("quotaExhausted", { backAt: at(20, 0, 30) }), "anthropic")).toBe("12월 30일 20:00 초기화");
   expect((["rateLimited", "refused", "reauth", "paused", "stale"] as const).map((flag) => figure(account(flag), "anthropic"))).toEqual(["요청 제한", "요청 거부됨", "재로그인 필요", "일시 중지", "할당량 미확인"]);
+});
+
+test("an account's line counts down to the reset of the share it shows, and to its return once used up", () => {
+  const quota = { fiveHourPercent: 12, fiveHourResetAt: at(16), weeklyPercent: 71.4, weeklyResetAt: at(17, 0, 31) };
+  const line = (flag: AccountFlag, more: Partial<HubAccount>) => rowFigure(account(flag, more), "anthropic");
+  expect(line("ok", { quota, usedPercent: 71.4 })).toEqual({ said: "71% 사용", share: true, resetAt: at(17, 0, 31) });
+  const full = { ...quota, fiveHourPercent: 100 };
+  expect(line("quotaExhausted", { quota: full, usedPercent: 100, backAt: at(16) })).toEqual({ said: "100% 사용", share: true, resetAt: at(16) });
+  expect(line("rateLimited", { quota, usedPercent: 71.4, backAt: at(15) })).toEqual({ said: "요청 제한", share: false, resetAt: at(15) });
+  expect(line("paused", { quota, usedPercent: 71.4 })).toEqual({ said: "일시 중지", share: false, resetAt: undefined });
 });
 
 test("one line says that a provider is all used up, or that its last account nears the limit", () => {

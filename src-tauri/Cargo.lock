@@ -2470,7 +2470,7 @@ dependencies = [
 
 [[package]]
 name = "opencodex-bar"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "cc",
  "chrono",
