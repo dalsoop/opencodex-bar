@@ -14,6 +14,7 @@ import {
   getState,
   openExternalUrl,
   reloadConfigAndRefresh,
+  setWindowTitle,
   updateConfig,
 } from "./tauri";
 import type {
@@ -393,6 +394,7 @@ async function saveAndClose(): Promise<void> {
 
 async function applyLocale(pref: LanguagePref): Promise<void> {
   await setLocale(pref);
+  void setWindowTitle(t("onboarding.windowTitle")).catch(() => {});
   applyAriaI18n();
   renderLang();
   renderHubState();
