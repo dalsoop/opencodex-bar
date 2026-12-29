@@ -6,9 +6,11 @@ import { NO_OPENCODEX, getLocale, setLocale, setupError, t, translateBackendErro
 import {
   DEFAULT_HUB,
   DEFAULT_PINNED,
+  accountWindows,
   clock,
   countdown,
   displayName,
+  fullWindow,
   planOf,
   quotaPools,
   quotaTone,
@@ -25,6 +27,7 @@ import {
   accountState,
   can,
   canSwitchTo,
+  figure,
   gapLine,
   isBlocked,
   isPlain,
@@ -75,11 +78,15 @@ let selectedProviderId: ProviderId | null = null;
 const STAR_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.9l1.85 3.86 4.2.57-3.07 2.94.76 4.2L8 11.42l-3.74 2.05.76-4.2L1.95 6.33l4.2-.57z"/></svg>';
 
-/** An account's meter. One that lost its sign-in counts as used up; an unknown quota is an empty track. */
-function accountBar(account: HubAccount, className = account.active ? "cur" : ""): HTMLDivElement {
-  if (account.flag === "reauth") return bar(100, "bad", className);
-  const used = account.usedPercent ?? 0;
-  return bar(used, account.flag === "paused" ? "off" : quotaTone(used), className);
+/** An account's meters, one for each of its windows. An unknown quota is an empty track, a lost sign-in one with a red dot. */
+function accountBars(account: HubAccount): HTMLElement {
+  const windows = accountWindows(account);
+  const full = fullWindow(windows);
+  const cell = el("div", account.active ? "ri-acc cur" : "ri-acc");
+  if (account.flag === "reauth") cell.append(el("i", "lost"), bar(0, "off"));
+  else if (!windows.length) cell.append(bar(0, "off"));
+  else cell.append(...windows.map((w) => bar(w.used, quotaTone(account, w.used), full && w !== full ? "aside" : "")));
+  return cell;
 }
 
 function fitHeight(): void {
@@ -138,7 +145,7 @@ function renderRail(ordered: readonly ProviderDef[], selected: ProviderDef | und
     item.type = "button";
     item.dataset.prov = prov.id;
     item.style.setProperty("--brand", prov.color);
-    item.title = `${prov.title ?? prov.name} · ${t("status.usableCount", { usable, total: accs.length })}`;
+    item.title = [`${prov.title ?? prov.name} · ${t("status.usableCount", { usable, total: accs.length })}`, ...accs.map((a) => `${displayName(a)}: ${figure(a)}`)].join("\n");
     if (isOn) item.setAttribute("aria-current", "true");
 
     const top = el("div", "ri-top");
@@ -147,9 +154,9 @@ function renderRail(ordered: readonly ProviderDef[], selected: ProviderDef | und
       el("span", "ri-name ell", prov.name),
       el("b", "ri-ratio", hasHubData() ? `${usable}/${accs.length}` : "–")
     );
-    // One mini bar per account; a provider without accounts keeps a single empty track.
+    // One place per account; a provider without accounts keeps a single empty track.
     const bars = el("div", "ri-bars");
-    if (accs.length) bars.append(...accs.map((a) => accountBar(a)));
+    if (accs.length) bars.append(...accs.map(accountBars));
     else bars.appendChild(bar(0, "off"));
     item.append(top, bars);
 
@@ -219,8 +226,8 @@ function ticketRows(account: HubAccount, provider: ProviderId): HTMLElement[] {
 }
 
 /** Every window of an account's quota. */
-function windowGrid(account: HubAccount, provider: ProviderId): HTMLElement | null {
-  const rows = quotaPools(account.quota, provider).flatMap((pool) =>
+function windowGrid(account: HubAccount): HTMLElement | null {
+  const rows = quotaPools(account.quota).flatMap((pool) =>
     pool.rows.map((row) => ({ ...row, name: pool.named ? `${pool.name} ${row.label}` : row.label }))
   );
   if (!rows.length) return null;
@@ -229,7 +236,7 @@ function windowGrid(account: HubAccount, provider: ProviderId): HTMLElement | nu
     // The account's line counts down to the end of a full window, so here stands the hour.
     const reset = el("em", "win-reset", used >= 100 && resetAt && countdown(resetAt) ? t("quota.resetsAt", { when: clock(resetAt) }) : resetText(resetAt, false));
     reset.title = countdown(resetAt);
-    grid.append(el("span", "win-label ell", name), bar(used, quotaTone(used)), el("b", "win-pct", t("quota.usedPercent", { pct: Math.round(used) })), reset);
+    grid.append(el("span", "win-label ell", name), bar(used, quotaTone(account, used)), el("b", "win-pct", t("quota.usedPercent", { pct: Math.round(used) })), reset);
   }
   return grid;
 }
@@ -253,7 +260,7 @@ function accountDetail(account: HubAccount, prov: ProviderDef, key: string): HTM
     parts.push(said);
   }
   const note = readingNote(account);
-  parts.push(windowGrid(account, prov.id), ...ticketRows(account, prov.id), note ? el("p", "note", note) : null, ...planDateLine(account, prov.id, key, renderMain));
+  parts.push(windowGrid(account), ...ticketRows(account, prov.id), note ? el("p", "note", note) : null, ...planDateLine(account, prov.id, key, renderMain));
   parts.push(...accountActs(host, prov.id, account, key, accountsOf(prov.id)));
   return parts.filter((part) => part !== null);
 }
@@ -266,19 +273,25 @@ function ownWay(account: HubAccount): { label: string; stays: boolean; act: (pro
   return null;
 }
 
+/** The time left until a reset, which `countOn` keeps up to date; an empty place where none is known. */
+function timeLeft(resetAt: number | null | undefined, className: string): HTMLElement {
+  const time = el("span", className, countdown(resetAt));
+  if (countdown(resetAt)) time.dataset.resetAt = String(resetAt);
+  return time;
+}
+
 const rowKey = (prov: ProviderId, account: HubAccount): string => `${prov}-${account.idSuffix ?? account.ordinal}`;
 
-/** One account in one line: its turn, name and plan, and the one figure that matters now. */
-function accountRow(account: HubAccount, prov: ProviderDef, several: boolean): HTMLElement {
+/** One account: its turn, name and plan, and beside them its windows, one under the other, or a word. */
+function accountRow(account: HubAccount, prov: ProviderDef, several: boolean, tall: boolean): HTMLElement {
   const name = displayName(account);
   const plan = planOf(account)?.label;
   const date = planDateOf(account);
   const due = date ? planDateMark(date) : "";
-  const { said, share, resetAt } = rowFigure(account, prov.id);
-  const left = countdown(resetAt);
+  const { windows, word, resetAt } = rowFigure(account);
   const blocked = isBlocked(account);
   const key = rowKey(prov.id, account);
-  const row = el("div", ["row", account.active ? "cur" : "", blocked ? "out" : "", isOldReading(account) && !blocked ? "old" : ""].filter(Boolean).join(" "));
+  const row = el("div", ["row", account.active ? "cur" : "", blocked ? "out" : "", tall ? "two" : "", isOldReading(account) && !blocked ? "old" : ""].filter(Boolean).join(" "));
 
   const open = el("button", "row-main");
   open.type = "button";
@@ -288,16 +301,20 @@ function accountRow(account: HubAccount, prov: ProviderDef, several: boolean): H
   if (plan) who.append(el("span", "badge ell", plan));
   open.append(el("span", account.active ? "turn on" : "turn", several && account.turn ? String(account.turn) : ""), who);
   if (due) open.append(el("span", "due", due));
-  // With a third word in the line the name needs the room; the figure says the same as the bar.
-  if (share && !due) open.append(accountBar(account, "mini"));
-  open.append(el("b", account.flag === "reauth" ? "fig bad" : "fig", said));
-  if (left) {
-    const time = el("span", "left", left);
-    time.dataset.resetAt = String(resetAt);
-    open.append(time);
+  const figures = el("span", "figs");
+  const line = (...parts: (HTMLElement | null)[]): void => figures.append(...parts.filter((part) => part !== null));
+  for (const w of windows) {
+    const part = (name: string): string => (w.aside ? `${name} aside` : name);
+    // With a third word in the line the name needs the room; the figure says the same as the bar.
+    line(el("span", part("win ell"), w.label), due ? null : bar(w.used, quotaTone(account, w.used), part("mini")), el("b", part("fig"), w.said), timeLeft(w.resetAt, part("left")));
   }
+  if (word) line(el("b", account.flag === "reauth" ? "fig bad" : "fig", word), resetAt ? timeLeft(resetAt, "left") : null);
+  if (due && windows.length) figures.classList.add("narrow");
+  if (word) figures.classList.add("word");
+  open.append(figures);
+  const spoken = windows.map((w) => [w.label, w.said, countdown(w.resetAt) && t("quota.resetsIn", { time: countdown(w.resetAt) })].filter(Boolean).join(" "));
   const turn = account.active ? t("prov.accountActive") : account.turn ? t("row.turnShort", { n: account.turn }) : "";
-  open.setAttribute("aria-label", [turn, name, date && due ? planDateText(date) : "", plan, said, left && t("quota.resetsIn", { time: left })].filter(Boolean).join(", "));
+  open.setAttribute("aria-label", [turn, name, date && due ? planDateText(date) : "", plan, ...spoken, word, word && countdown(resetAt) && t("quota.resetsIn", { time: countdown(resetAt) })].filter(Boolean).join(", "));
   row.append(open);
 
   const own = ownWay(account);
@@ -402,9 +419,10 @@ function drawDetail(root: HTMLElement, prov: ProviderDef | undefined): void {
   const line = currentSnapshot && providerNotice(prov, currentSnapshot, accs);
   if (line) root.append(banner(line));
   const list = el("div", "rows");
+  const tall = accs.some((a) => rowFigure(a).windows.length > 1);
   for (const account of accs) {
     const signingIn = signInLine(host, prov.id, account);
-    list.append(accountRow(account, prov, accs.length > 1), ...(signingIn ? [signingIn] : []));
+    list.append(accountRow(account, prov, accs.length > 1, tall), ...(signingIn ? [signingIn] : []));
   }
   root.append(list, ...addLine(prov));
 }
@@ -645,9 +663,11 @@ byId<HTMLButtonElement>("btn-open-adv").onclick = () => {
   openExternalUrl(`${hubBaseUrl()}/#advanced`).catch(() => {});
 };
 
-/** What this computer keeps: the programs' settings and the ends of the subscriptions. */
+/** What this computer keeps: the programs' settings, the ends of the subscriptions, and what the setup window saved. */
 async function rereadHere(): Promise<void> {
-  await Promise.all([readPrograms(), readPlanDates()]);
+  const [{ config }] = await Promise.all([getState(), readPrograms(), readPlanDates()]);
+  if (config && config.language !== currentConfig?.language) await setLocale(config.language);
+  currentConfig = config ?? currentConfig;
   renderMain();
 }
 

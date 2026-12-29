@@ -428,6 +428,7 @@ body[data-step="3"] .ob-progress li:nth-child(-n + 3) { background: var(--ink); 
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
+.ob-hud-bars { display: grid; gap: 2px; }
 .ob-hud-bar {
   width: 18px;
   height: 4px;
@@ -435,6 +436,7 @@ body[data-step="3"] .ob-progress li:nth-child(-n + 3) { background: var(--ink); 
   background: var(--track);
   overflow: hidden;
 }
+.ob-hud-bar + .ob-hud-bar, .ob-hud-bar:has(+ .ob-hud-bar) { height: 3px; }
 .ob-hud-fill { display: block; height: 100%; border-radius: 2px; }
 .ob-clock {
   font-size: 12px;

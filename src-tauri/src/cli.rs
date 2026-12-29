@@ -181,13 +181,16 @@ pub fn maybe_run_cli() -> Option<i32> {
             let mut summary = serde_json::Map::new();
             for (prov, accs) in &snap.providers {
                 let usable = accs.iter().filter(|a| a.usable).count();
-                let active_used = accs.iter().find(|a| a.active).and_then(|a| a.used_percent);
+                let active = accs.iter().find(|a| a.active);
+                let quota = active.and_then(|a| a.quota.as_ref());
                 summary.insert(
                     prov.clone(),
                     json!({
                         "total": accs.len(),
                         "usable": usable,
-                        "activeUsedPct": active_used,
+                        "activeUsedPct": active.and_then(|a| a.used_percent),
+                        "activeFiveHourPct": quota.and_then(|q| q.five_hour_percent),
+                        "activeWeeklyPct": quota.and_then(|q| q.weekly_percent),
                     }),
                 );
             }

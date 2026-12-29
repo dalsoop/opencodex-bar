@@ -14,8 +14,6 @@
   "acctTable.fiveHour": "5시간",
   "acctTable.weekly": "주간",
   "quota.monthlyLimit": "30일 한도",
-  "quota.fiveHourLimit": "5시간 한도",
-  "quota.weeklyLimit": "주간 한도",
   "quota.resetsIn": "{time} 후 초기화",
   "quota.resetsToday": "오늘 {time} 초기화",
   "quota.resetsTomorrow": "내일 {time} 초기화",

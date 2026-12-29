@@ -891,6 +891,39 @@ pub fn all_out(accs: &[HubAccount]) -> Option<Out> {
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Window {
+    FiveHours,
+    Week,
+    Month,
+    Other,
+}
+
+/// The windows that stand for an account in the menu bar, 5 hours before the week, each with its share and its reset:
+/// those of the whole account, else of its first named pool, else the first other one. The window's `accountWindows`
+/// does the same.
+pub fn account_windows(q: &AccountQuota) -> Vec<(Window, f64, Option<i64>)> {
+    let measured = |windows: &[(Window, Option<f64>, Option<i64>)]| -> Vec<(Window, f64, Option<i64>)> {
+        windows.iter().filter_map(|(w, p, at)| Some((*w, (*p)?.clamp(0.0, 100.0), at.map(epoch_ms)))).collect()
+    };
+    let whole = measured(&[
+        (Window::FiveHours, q.five_hour_percent, q.five_hour_reset_at),
+        (Window::Week, q.weekly_percent, q.weekly_reset_at),
+        (Window::Month, q.monthly_percent, q.monthly_reset_at),
+    ]);
+    if !whole.is_empty() {
+        return whole;
+    }
+    let named = |pool: &&str| {
+        let mut windows: Vec<_> = pool_windows(q, pool).collect();
+        windows.sort_by_key(|w| w.label.as_deref() != Some(*pool));
+        measured(&windows.iter().map(|w| (if w.label.as_deref() == Some(*pool) { Window::FiveHours } else { Window::Week }, w.percent, w.reset_at)).collect::<Vec<_>>())
+    };
+    POOLS.iter().map(|pool| named(&pool)).find(|windows| !windows.is_empty()).unwrap_or_else(|| {
+        q.custom_windows.iter().filter(|w| w.percent.is_some()).take(1).flat_map(|w| measured(&[(Window::Other, w.percent, w.reset_at)])).collect()
+    })
+}
+
 /// The one share that stands for an account, chosen as in opencodex's header (`pickHeadline`):
 /// a full window of the whole account first, then weekly, monthly, 5-hour, then the first other window.
 pub fn headline(q: &AccountQuota) -> Option<f64> {
@@ -960,6 +993,20 @@ mod account_tests {
         assert_eq!(quota(serde_json::json!({"monthlyPercent": 7, "customWindows": [{"label": "API usage", "percent": 90}]})).used_percent, Some(7.0));
         assert_eq!(quota(serde_json::json!({"customWindows": [{"label": "Gem", "percent": 0}, {"label": "Cla", "percent": 100}]})).used_percent, Some(0.0));
         assert_eq!(quota(serde_json::Value::Null).used_percent, None);
+    }
+
+    #[test]
+    fn five_hours_stand_before_the_week_and_one_window_stands_alone() {
+        let shown = |json: serde_json::Value| account_windows(&quota(json).quota.unwrap()).into_iter().map(|(w, used, _)| (w, used)).collect::<Vec<_>>();
+        use Window::*;
+        assert_eq!(shown(serde_json::json!({"weeklyPercent": 31, "fiveHourPercent": 95})), [(FiveHours, 95.0), (Week, 31.0)]);
+        assert_eq!(shown(serde_json::json!({"weeklyPercent": 31})), [(Week, 31.0)]);
+        assert_eq!(shown(serde_json::json!({"weeklyPercent": 20, "shortPercent": 35})), [(FiveHours, 35.0), (Week, 20.0)]);
+        assert_eq!(shown(serde_json::json!({"monthlyPercent": 7, "customWindows": [{"label": "API usage", "percent": 90}]})), [(Month, 7.0)]);
+        let pools = serde_json::json!({"customWindows": [{"label": "Gem (Weekly)", "percent": 14}, {"label": "Gem", "percent": 6}, {"label": "Cla", "percent": 90}]});
+        assert_eq!(shown(pools), [(FiveHours, 6.0), (Week, 14.0)]);
+        assert_eq!(shown(serde_json::json!({"customWindows": [{"label": "API usage", "percent": 90}, {"label": "Other", "percent": 1}]})), [(Other, 90.0)]);
+        assert_eq!(shown(serde_json::json!({"resetCredits": 1})), []);
     }
 
     #[test]

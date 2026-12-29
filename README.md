@@ -28,7 +28,7 @@
 
 ## Four tabs
 
-- **Accounts**: one line per account, in the order in which OpenCodex uses them: the one in use, the next ones, then those that come back later, the paused ones last. Each line says how much is used and how long until that resets. Point at a line, or go to it with the keyboard, for every quota, its reset and the reason of a block. Click it to enter the day on which you paid for the subscription, from which the next payment is worked out month after month, or the day on which a cancelled one ends, and to open the provider's page of that subscription in a browser profile of its own for that account. The day is kept on this computer only.
+- **Accounts**: one line per account, in the order in which OpenCodex uses them: the one in use, the next ones, then those that come back later, the paused ones last. Each line says how much is used of the 5 hours and of the week, and how long until each of them resets. Point at a line, or go to it with the keyboard, for every quota, its reset and the reason of a block. Click it to enter the day on which you paid for the subscription, from which the next payment is worked out month after month, or the day on which a cancelled one ends, and to open the provider's page of that subscription in a browser profile of its own for that account. The day is kept on this computer only.
 
   An account that lost its sign-in says **Sign-in needed**, with the button **Sign in again** beside it. The provider's page opens in the browser profile of that account. Claude's page shows a code to paste into the line under the account; for the others you approve on the page, and a code to type there is already on your clipboard. The line turns normal by itself once it is done, and signing in to another account by mistake changes nothing. **+ Add account** works the same way. The kept detail of a line also pauses and resumes the account and says whether OpenCodex takes it first, as it comes or later. Removing an account stays on OpenCodex's own page.
 - **Programs**: whether Claude Code and Codex on this computer go through OpenCodex or straight to their own provider, and which model and account answered last. When an account is refused, all accounts are used up or OpenCodex is down, the tab says so. Every change asks first and can be undone.
@@ -208,7 +208,7 @@ When a reading fails (no connection, a timeout, a 5xx), the last values stay and
 <details>
 <summary><b>Same words and rules as OpenCodex</b></summary>
 
-The popover shows an account with the used share, the states and the words of OpenCodex's own account list. The colours are the app's own: a bar has the colour of its provider and turns grey when the account cannot go on. The words are generated from OpenCodex's source into `ui/public/locales/opencodex.*.json`. Take them again before a release:
+The popover shows an account with the used share, the states and the words of OpenCodex's own account list. The colours are the app's own: a bar has the colour of its provider and turns grey when the account cannot go on. In the list of providers a red dot over an empty bar is a lost sign-in. The words are generated from OpenCodex's source into `ui/public/locales/opencodex.*.json`. Take them again before a release:
 
 ```bash
 bun run words            # from the latest OpenCodex release, or name a tag

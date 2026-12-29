@@ -1,6 +1,6 @@
 /* Popover — master-detail split: provider rail (164px) + detail pane (396px).
    Everything is monochrome except progress-bar fills: the provider's brand color when
-   usable, red for re-auth, gray for paused / exhausted / unknown. The pinned star is the one warm accent. */
+   usable, gray for used up / paused / unknown. A red dot is a lost sign-in. The pinned star is the one warm accent. */
 :root {
   color-scheme: light dark;
   --shell: rgba(246, 246, 248, 0.97);
@@ -127,7 +127,6 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   transition: width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .bar.brand > i { background: var(--brand, var(--off)); }
-.bar.bad > i { background: var(--red); }
 .badge {
   flex: none;
   font-size: 10px;
@@ -170,9 +169,16 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .ri.on .ri-top { color: var(--t1); font-weight: 600; }
 .ri-name { flex: 1; }
 .ri-ratio { flex: none; font-size: 10.5px; font-weight: 500; color: var(--t3); }
-.ri-bars { display: flex; gap: 3px; margin-top: 8px; }
-.ri-bars .bar { flex: 1 1 0; min-width: 0; height: 3px; opacity: 0.7; }
-.ri-bars .bar.cur, .ri-bars .bar.bad { opacity: 1; }
+.ri-bars { display: flex; align-items: center; gap: 3px; height: 6px; margin-top: 7px; }
+.ri-bars > * { flex: 1 1 0; min-width: 0; }
+.ri-bars .bar { height: 3px; }
+/* Two windows of one account: 5 hours over the week, in the room of one. */
+.ri-acc { display: grid; gap: 1.5px; opacity: 0.7; }
+.ri-acc:has(> .bar + .bar) > .bar { height: 2.25px; }
+.ri-acc.cur, .ri-acc:has(> .lost) { opacity: 1; }
+.ri-acc:has(> .lost) { grid-template-columns: 5px 1fr; align-items: center; gap: 3px; }
+.lost { height: 5px; border-radius: 50%; background: var(--red); }
+.ri-acc > .aside { opacity: 0.4; }
 
 .rail-sp { flex: 1; min-height: 10px; }
 .rail-actions { flex: none; display: flex; gap: 2px; }
@@ -240,6 +246,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .row:hover { background: var(--fill); }
 .row.cur:not(.out), .row.cur:hover { background: var(--on); box-shadow: var(--on-shadow); }
 .row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 36px; border-radius: 6px; }
+.row.two, .row.two > .row-main { min-height: 46px; }
 .row-main:focus-visible { outline: none; }
 .row:has(> .row-main:focus-visible) { outline: 2px solid var(--accent); }
 .turn { flex: none; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; font-size: 10.5px; font-weight: 600; color: var(--t3); }
@@ -247,17 +254,23 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 .turn.on:empty { width: 7px; height: 7px; margin: 0 5px; }
 /* Of name and plan the plan gives way: what does not fit beside the whole name wraps out of sight. */
 .who { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 8px; height: 20px; line-height: 20px; overflow: hidden; }
+/* Where an account has two windows, the plan stands under the name in every line of that list. */
+.row.two .who { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; justify-content: center; height: auto; line-height: 17px; row-gap: 1px; }
 .row-name { flex: 0 1 auto; max-width: 100%; font-weight: 500; color: var(--t2); }
 .row.cur .row-name { color: var(--t1); font-weight: 600; }
 .row .badge { max-width: 86px; line-height: normal; }
 .due { flex: none; font-size: 10.5px; font-weight: 600; color: var(--t2); white-space: nowrap; }
-.bar.mini { flex: none; width: 46px; }
-.fig { flex: none; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
-.row .bar.mini + .fig { min-width: 57px; text-align: right; }
+/* Name, meter, share and time of each window, under each other. */
+.figs { flex: none; display: grid; grid-template-columns: minmax(28px, auto) 34px minmax(61px, auto) minmax(54px, auto); align-items: center; gap: 3px 5px; }
+.figs.narrow { grid-template-columns: minmax(25px, auto) minmax(57px, auto) minmax(54px, auto); }
+.figs.word { display: flex; gap: 8px; }
+.win { max-width: 72px; font-size: 10.5px; color: var(--t2); }
+.fig { font-size: 11.5px; font-weight: 600; white-space: nowrap; text-align: right; }
 .fig.bad { color: var(--bad); }
-.left { flex: none; min-width: 54px; font-size: 10.5px; color: var(--t3); text-align: right; white-space: nowrap; }
+.aside { opacity: 0.5; font-weight: 500; }
+.left { min-width: 54px; font-size: 10.5px; color: var(--t3); text-align: right; white-space: nowrap; }
 .row.out .row-name, .row.out .turn, .row.out .badge { opacity: 0.7; }
-.row.out .fig:not(.bad) { color: var(--t2); font-weight: 500; }
+.row.out .word .fig:not(.bad) { color: var(--t2); font-weight: 500; }
 /* Numbers of an earlier time must not look like those of now. */
 .row.old .bar, .row.old .fig, .wins.old { opacity: 0.5; }
 /* What a row can do comes in the place of its figure, which the detail repeats. */
@@ -281,8 +294,8 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
 /* What the row waits for is there to be seen. */
 .go.stays { position: static; flex: none; opacity: 1; pointer-events: auto; }
 .row:hover > .go, .row:focus-within > .go, .row:has(> .tip.kept) > .go { opacity: 1; pointer-events: auto; }
-.row:has(> .go:not(.stays)):is(:hover, :focus-within, :has(> .tip.kept)) :is(.fig, .mini, .left) { visibility: hidden; }
-.row:has(> .go:not(.stays)) .fig { min-width: 57px; text-align: right; }
+.row:has(> .go:not(.stays)):is(:hover, :focus-within, :has(> .tip.kept))  .figs { visibility: hidden; }
+.row:has(> .go:not(.stays)) .word .fig { min-width: 57px; }
 /* How a sign-in stands, under the name of its account. */
 .sign-in { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 10px 6px 33px; font-size: 11px; color: var(--t2); }
 .sign-in > .ell { flex: 1; }
@@ -630,7 +643,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   .switch::after { width: 22px; height: 22px; }
   .switch.on::after { transform: translateX(16px); }
   .mg > .btn, .tools .seg button { min-height: 34px; }
-  .row, .row-main { min-height: 44px; }
+  .row, .row-main { min-height: 46px; }
   /* A tap opens the detail under its row and shows what the row can do. */
   .row { flex-wrap: wrap; }
   .tip { position: static; flex: 0 0 100%; margin: 0 0 8px; box-shadow: none; }
@@ -654,6 +667,7 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   .footer-link { min-height: 34px; }
   /* The figure beside it says the same; the name needs the room. */
   .row .bar.mini { display: none; }
+  .figs { grid-template-columns: minmax(25px, auto) minmax(57px, auto) minmax(54px, auto); }
 }
 
 @media (prefers-reduced-motion: reduce) {

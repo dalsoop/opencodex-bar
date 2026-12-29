@@ -64,7 +64,7 @@ export function renderCoupons(
       use.title = t("way.useTicket");
       use.onclick = () => openAccountsPage(provider);
       row.append(open, use);
-      const now = isBlocked(account) ? el("p", "note", t("coupon.accountNow", { state: figure(account, provider) })) : null;
+      const now = isBlocked(account) ? el("p", "note", t("coupon.accountNow", { state: figure(account) })) : null;
       withTip(row, open, key, ...[el("b", "", title), el("p", "note", ticketText(ticket)), now].filter((part) => part !== null));
       list.append(row);
     });

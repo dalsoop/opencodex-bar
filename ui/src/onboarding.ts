@@ -2,7 +2,10 @@ import { NO_OPENCODEX, getLocale, setLocale, t, translateBackendError } from "./
 import {
   DEFAULT_HUB,
   DEFAULT_PINNED,
+  accountWindows,
   countAccounts,
+  firstPins,
+  quotaTone,
   resolveProviders,
 } from "./providers";
 import {
@@ -49,6 +52,8 @@ let fieldsRevision = 0;
 /** Fields were typed and not saved: what the app reads then is about other settings. */
 let isTyped = false;
 let pickedLanguage: LanguagePref | null = null;
+/** The person has chosen the menu bar's providers here: from then on that choice stays. */
+let isPinsPicked = false;
 let advanceTimer: ReturnType<typeof setTimeout> | null = null;
 let closing = false;
 
@@ -171,7 +176,7 @@ function goTo(next: SetupStep): void {
     setSetupMode(setupMode);
   }
   if (step === 3) {
-    renderPins(selectedPins().length ? selectedPins() : (currentConfig.pinned?.length ? currentConfig.pinned : DEFAULT_PINNED));
+    renderPins(isPinsPicked ? selectedPins() : firstPins(currentConfig, snapshot));
   }
 
   const focusMap: Record<SetupStep, string> = {
@@ -217,11 +222,14 @@ function setCfOpen(open: boolean): void {
   byId("ob-cf-fields").hidden = !open;
 }
 
-function hudSlot(prov: ProviderDef): readonly [number, number] {
-  if (!snapshot || snapshot.error) return prov.sample;
+/** The number of usable accounts, what the one in use has used of its windows and the colour of both, as the menu bar shows them. */
+function hudSlot(prov: ProviderDef): readonly [number, number[], string] {
+  if (!snapshot || snapshot.error) return [prov.sample[0], [prov.sample[1]], prov.color];
   const accs = snapshot.providers?.[prov.id] ?? [];
   const active = accs.find((a) => a.active) ?? accs[0];
-  return [accs.filter((a) => a.usable).length, active?.usedPercent ?? 0];
+  const used = active ? accountWindows(active).map((w) => w.used) : [];
+  const out = active && quotaTone(active, Math.max(0, ...used)) === "off";
+  return [accs.filter((a) => a.usable).length, used.length ? used : [0], out ? "var(--quiet)" : prov.color];
 }
 
 function selectedPins(): ProviderId[] {
@@ -235,25 +243,30 @@ function renderHud(): void {
   const hud = byId("ob-hud");
   hud.innerHTML = "";
   for (const prov of resolveProviders(snapshot, selected).filter((p) => selected.includes(p.id))) {
-    const [count, pct] = hudSlot(prov);
+    const [count, shares, color] = hudSlot(prov);
 
     const num = document.createElement("span");
     num.className = "ob-hud-num";
-    num.style.color = prov.color;
+    num.style.color = color;
     num.textContent = count > 9 ? "9+" : String(count);
 
-    const fill = document.createElement("span");
-    fill.className = "ob-hud-fill";
-    fill.style.width = `${pct}%`;
-    fill.style.background = prov.color;
+    const bars = document.createElement("span");
+    bars.className = "ob-hud-bars";
+    for (const used of shares) {
+      const fill = document.createElement("span");
+      fill.className = "ob-hud-fill";
+      fill.style.width = `${used}%`;
+      fill.style.background = color;
 
-    const bar = document.createElement("span");
-    bar.className = "ob-hud-bar";
-    bar.appendChild(fill);
+      const bar = document.createElement("span");
+      bar.className = "ob-hud-bar";
+      bar.appendChild(fill);
+      bars.appendChild(bar);
+    }
 
     const slot = document.createElement("span");
     slot.className = "ob-hud-slot";
-    slot.append(num, bar);
+    slot.append(num, bars);
     hud.appendChild(slot);
   }
 }
@@ -279,6 +292,7 @@ function renderPins(pinned: readonly ProviderId[]): void {
     cb.value = prov.id;
     cb.checked = pinned.includes(prov.id);
     cb.onchange = () => {
+      isPinsPicked = true;
       if (!selectedPins().length) cb.checked = true;
       renderHud();
     };
@@ -490,7 +504,7 @@ async function init(): Promise<void> {
   byId<HTMLInputElement>("ob-cf-id").value = currentConfig.cfAccessClientId || "";
   byId<HTMLInputElement>("ob-cf-secret").value = currentConfig.cfAccessClientSecret || "";
   setCfOpen(Boolean(currentConfig.cfAccessClientId || currentConfig.cfAccessClientSecret));
-  renderPins(currentConfig.pinned?.length ? currentConfig.pinned : DEFAULT_PINNED);
+  renderPins(firstPins(currentConfig, snapshot));
 
   if (initError) {
     showError(initError);
