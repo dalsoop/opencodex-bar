@@ -1,6 +1,6 @@
 use tauri::image::Image;
 
-/// The provider's colour tells the slots apart. Grey is a slot that is used up; a red number over an empty meter one that needs a sign-in.
+/// The provider's colour tells the slots apart. Grey is a slot that is used up; a red X alone is one that needs a sign-in.
 const MUTED: (u8, u8, u8) = (142, 142, 147);
 const RED: (u8, u8, u8) = (255, 59, 48);
 
@@ -25,6 +25,7 @@ fn digit_glyph(ch: char) -> [&'static str; 7] {
         '6' => ["01110", "10000", "11110", "10001", "10001", "10001", "01110"],
         '7' => ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
         '8' => ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+        'X' => ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
         '9' => ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
         _ => ["00000", "00100", "00100", "11111", "00100", "00100", "00000"],
     }
@@ -76,19 +77,31 @@ fn fill_pill(buf: &mut [u8], w: usize, h: usize, x0: i32, y0: i32, pw: i32, ph: 
     }
 }
 
-/// The colour of a slot, and the shares of its meters that are filled.
-fn slot_look(slot: &BarSlot) -> ((u8, u8, u8), Vec<f64>) {
+/// What stands for a slot and its colour: the number of usable accounts, or an X where none is left without a sign-in.
+fn slot_look(slot: &BarSlot) -> (char, (u8, u8, u8)) {
     let out = !slot.usable || slot.usable_count == 0 || slot.shares.iter().any(|p| p.round() >= 100.0);
-    match slot.needs_reauth {
-        true if slot.usable_count == 0 => (RED, Vec::new()),
-        _ => (if out { MUTED } else { slot.brand_rgb }, slot.shares.clone()),
+    match slot.usable_count {
+        0 if slot.needs_reauth => ('X', RED),
+        count => (if count <= 9 { (b'0' + count as u8) as char } else { '+' }, if out { MUTED } else { slot.brand_rgb }),
+    }
+}
+
+/// A sign of `digit_glyph`, each of its points `scale` pixels wide and high.
+#[allow(clippy::too_many_arguments)]
+fn draw_glyph(buf: &mut [u8], w: usize, h: usize, x: i32, y: i32, scale: i32, sign: char, (r, g, b): (u8, u8, u8), alpha: f32) {
+    for (row, line) in digit_glyph(sign).iter().enumerate() {
+        for (col, _) in line.bytes().enumerate().filter(|(_, point)| *point == b'1') {
+            for at in 0..scale * scale {
+                blend(buf, w, h, x + col as i32 * scale + at % scale, y + row as i32 * scale + at / scale, r, g, b, (255.0 * alpha) as u8);
+            }
+        }
     }
 }
 
 /// One slot's meter: how much of the active account's quota is used. Two windows share its height, one under the other.
 #[allow(clippy::too_many_arguments)]
 fn draw_meter(buf: &mut [u8], w: usize, h: usize, x: i32, y: i32, mw: i32, mh: i32, slot: &BarSlot, alpha: f32) {
-    let ((r, g, b), shares) = slot_look(slot);
+    let ((_, (r, g, b)), shares) = (slot_look(slot), &slot.shares);
     let gap = if mh >= 8 { 2 } else { 1 };
     let (y, each) = if shares.len() > 1 { (y - 1, mh / 2) } else { (y, mh) };
     for row in 0..shares.len().clamp(1, 2) {
@@ -128,8 +141,6 @@ fn render_wide_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
     let bar_w = 24;
     let bar_h = 8;
     let sx = 3;
-    let sy = 3;
-    let digit_y = 2;
     let bar_y = 27;
     let alpha_scale = if stale { 0.55f32 } else { 1.0f32 };
 
@@ -138,37 +149,13 @@ fn render_wide_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
         let bx = cx + (col_w - bar_w) / 2;
         let dx = cx + (col_w - 5 * sx) / 2;
 
-        draw_meter(&mut buf, w, h, bx, bar_y, bar_w, bar_h, slot, alpha_scale);
-        let ((r, g, b), _) = slot_look(slot);
-        let dcol = (r, g, b, (255.0 * alpha_scale) as u8);
-
-        let ch = if slot.usable_count <= 9 {
-            char::from_digit(slot.usable_count as u32, 10).unwrap_or('0')
-        } else {
-            '+'
-        };
-        let glyph = digit_glyph(ch);
-        for (dy, row) in glyph.iter().enumerate() {
-            for (gx, byte) in row.bytes().enumerate() {
-                if byte == b'1' {
-                    for py in 0..sy {
-                        for px in 0..sx {
-                            blend(
-                                &mut buf,
-                                w,
-                                h,
-                                dx + gx as i32 * sx + px,
-                                digit_y + dy as i32 * sy + py,
-                                dcol.0,
-                                dcol.1,
-                                dcol.2,
-                                dcol.3,
-                            );
-                        }
-                    }
-                }
-            }
+        let (sign, col) = slot_look(slot);
+        if sign == 'X' {
+            draw_glyph(&mut buf, w, h, dx, (h as i32 - 7 * sx) / 2, sx, sign, col, alpha_scale);
+            continue;
         }
+        draw_meter(&mut buf, w, h, bx, bar_y, bar_w, bar_h, slot, alpha_scale);
+        draw_glyph(&mut buf, w, h, dx, 2, sx, sign, col, alpha_scale);
     }
 
     Image::new_owned(buf, w as u32, h as u32)
@@ -218,29 +205,14 @@ fn render_square_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
     let visible: Vec<&BarSlot> = slots.iter().take(3).collect();
     if visible.len() == 1 {
         let slot = visible[0];
-        let ((r, g, b), _) = slot_look(slot);
-        let col = (r, g, b, (255.0 * alpha_scale) as u8);
-        let ch = if slot.usable_count <= 9 {
-            char::from_digit(slot.usable_count as u32, 10).unwrap_or('0')
-        } else {
-            '+'
-        };
-        let glyph = digit_glyph(ch);
+        let (sign, col) = slot_look(slot);
         let sx = 2;
-        let sy = 2;
         let dx = (w as i32 - 5 * sx) / 2;
-        let dy0 = 4;
-        for (dy, row) in glyph.iter().enumerate() {
-            for (gx, byte) in row.bytes().enumerate() {
-                if byte == b'1' {
-                    for py in 0..sy {
-                        for px in 0..sx {
-                            blend(&mut buf, w, h, dx + gx as i32 * sx + px, dy0 + dy as i32 * sy + py, col.0, col.1, col.2, col.3);
-                        }
-                    }
-                }
-            }
+        if sign == 'X' {
+            draw_glyph(&mut buf, w, h, dx, (h as i32 - 7 * sx) / 2, sx, sign, col, alpha_scale);
+            return Image::new_owned(buf, w as u32, h as u32);
         }
+        draw_glyph(&mut buf, w, h, dx, 4, sx, sign, col, alpha_scale);
         let bx = 4;
         let bw = 24;
         let bh = 6;
@@ -253,7 +225,10 @@ fn render_square_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
         let bw = 24;
         for (idx, slot) in visible.iter().enumerate() {
             let by = start_y + idx as i32 * (bh + gap);
-            draw_meter(&mut buf, w, h, bx, by, bw, bh, slot, alpha_scale);
+            match slot_look(slot) {
+                ('X', col) => draw_glyph(&mut buf, w, h, (w as i32 - 5) / 2, by + (bh - 7) / 2, 1, 'X', col, alpha_scale),
+                _ => draw_meter(&mut buf, w, h, bx, by, bw, bh, slot, alpha_scale),
+            }
         }
     }
 
@@ -293,15 +268,19 @@ mod tests {
 
     #[test]
     fn a_slot_has_the_providers_colour_and_is_grey_when_used_up_in_either_window() {
-        assert_eq!([97.0, 99.4, 99.5].map(|p| slot_look(&slot(&[p], true, 1)).0), [BRAND, BRAND, MUTED]);
-        assert_eq!([[100.0, 25.0], [8.0, 100.0]].map(|p| slot_look(&slot(&p, true, 1)).0), [MUTED, MUTED]);
-        assert_eq!(slot_look(&slot(&[5.0], false, 1)), (MUTED, vec![5.0]));
-        assert_eq!(slot_look(&slot(&[5.0], false, 0)).0, MUTED);
+        assert_eq!([97.0, 99.4, 99.5].map(|p| slot_look(&slot(&[p], true, 1))), [('1', BRAND), ('1', BRAND), ('1', MUTED)]);
+        assert_eq!([[100.0, 25.0], [8.0, 100.0]].map(|p| slot_look(&slot(&p, true, 12))), [('+', MUTED), ('+', MUTED)]);
+        assert_eq!([1, 0].map(|usable| slot_look(&slot(&[5.0], false, usable))), [('1', MUTED), ('0', MUTED)]);
     }
 
     #[test]
-    fn red_is_a_lost_sign_in_alone_and_never_a_full_meter() {
-        assert_eq!(slot_look(&BarSlot { needs_reauth: true, ..slot(&[5.0], false, 0) }), (RED, Vec::new()));
-        assert_eq!(slot_look(&BarSlot { needs_reauth: true, ..slot(&[5.0], false, 1) }).0, MUTED);
+    fn a_lost_sign_in_is_a_red_x_without_a_meter_and_nothing_else_is_red() {
+        let lost = |usable_count| BarSlot { needs_reauth: true, ..slot(&[100.0], false, usable_count) };
+        assert_eq!([0, 1].map(|usable| slot_look(&lost(usable))), [('X', RED), ('1', MUTED)]);
+        let reds = |slot: BarSlot| render_tray_image(&[slot], false).rgba().chunks(4).filter(|p| p[3] == 255 && p[0] == RED.0 && p[1] == RED.1).count();
+        assert!(reds(lost(0)) > 0);
+        assert_eq!([reds(lost(1)), reds(slot(&[100.0], false, 0))], [0, 0]);
+        let drawn = render_tray_image(&[lost(0)], false).rgba().chunks(4).filter(|p| p[3] == 255 && (p[0], p[1], p[2]) != RED).count();
+        assert!(cfg!(not(target_os = "macos")) || drawn == 0);
     }
 }

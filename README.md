@@ -208,7 +208,7 @@ When a reading fails (no connection, a timeout, a 5xx), the last values stay and
 <details>
 <summary><b>Same words and rules as OpenCodex</b></summary>
 
-The popover shows an account with the used share, the states and the words of OpenCodex's own account list. The colours are the app's own: a bar has the colour of its provider and turns grey when the account cannot go on. In the list of providers a red dot over an empty bar is a lost sign-in. The words are generated from OpenCodex's source into `ui/public/locales/opencodex.*.json`. Take them again before a release:
+The popover shows an account with the used share, the states and the words of OpenCodex's own account list. The colours are the app's own: a bar has the colour of its provider and turns grey when the account cannot go on. In the list of providers a red X is a lost sign-in. The words are generated from OpenCodex's source into `ui/public/locales/opencodex.*.json`. Take them again before a release:
 
 ```bash
 bun run words            # from the latest OpenCodex release, or name a tag

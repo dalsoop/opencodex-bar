@@ -78,12 +78,20 @@ let selectedProviderId: ProviderId | null = null;
 const STAR_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.9l1.85 3.86 4.2.57-3.07 2.94.76 4.2L8 11.42l-3.74 2.05.76-4.2L1.95 6.33l4.2-.57z"/></svg>';
 
-/** An account's meters, one for each of its windows. An unknown quota is an empty track, a lost sign-in one with a red dot. */
+/** The sign of a lost sign-in, and of nothing else. */
+function cross(): HTMLElement {
+  const mark = el("i", "cross");
+  mark.setAttribute("aria-hidden", "true");
+  mark.innerHTML = '<svg viewBox="0 0 8 8"><path d="M1.1 1.1l5.8 5.8M6.9 1.1l-5.8 5.8"/></svg>';
+  return mark;
+}
+
+/** An account's meters, one for each of its windows. An unknown quota is an empty track. */
 function accountBars(account: HubAccount): HTMLElement {
   const windows = accountWindows(account);
   const full = fullWindow(windows);
   const cell = el("div", account.active ? "ri-acc cur" : "ri-acc");
-  if (account.flag === "reauth") cell.append(el("i", "lost"), bar(0, "off"));
+  if (account.flag === "reauth") cell.append(cross());
   else if (!windows.length) cell.append(bar(0, "off"));
   else cell.append(...windows.map((w) => bar(w.used, quotaTone(account, w.used), full && w !== full ? "aside" : "")));
   return cell;
@@ -308,7 +316,8 @@ function accountRow(account: HubAccount, prov: ProviderDef, several: boolean, ta
     // With a third word in the line the name needs the room; the figure says the same as the bar.
     line(el("span", part("win ell"), w.label), due ? null : bar(w.used, quotaTone(account, w.used), part("mini")), el("b", part("fig"), w.said), timeLeft(w.resetAt, part("left")));
   }
-  if (word) line(el("b", account.flag === "reauth" ? "fig bad" : "fig", word), resetAt ? timeLeft(resetAt, "left") : null);
+  const lost = account.flag === "reauth";
+  if (word) line(lost ? cross() : null, el("b", lost ? "fig bad" : "fig", word), resetAt ? timeLeft(resetAt, "left") : null);
   if (due && windows.length) figures.classList.add("narrow");
   if (word) figures.classList.add("word");
   open.append(figures);
