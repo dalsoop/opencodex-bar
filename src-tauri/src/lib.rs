@@ -303,11 +303,11 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
     let mut out_parts = Vec::new();
     let words = match resolve_lang(&cfg.language) {
         "ko" => TrayWords {
-            used: "{} 사용", five_hours: "5시간 ", week: "주간 ", month: "30일 ", until: "{} 초기화", reauth: "다시 로그인 필요", refused: "요청 거부됨", used_up: "모두 사용함",
+            used: "{} 사용", five_hours: "5시간 ", week: "주간 ", month: "30일 ", until: "{} 초기화", reauth: "로그인 만료", refused: "요청 거부됨", used_up: "모두 사용함",
             none: "사용 가능한 계정 없음", first: "가장 빠른 초기화 {}", out: "사용 불가",
         },
         _ => TrayWords {
-            used: "{} used", five_hours: "5h ", week: "Week ", month: "30d ", until: "resets {}", reauth: "Sign-in needed", refused: "Requests refused", used_up: "all used up",
+            used: "{} used", five_hours: "5h ", week: "Week ", month: "30d ", until: "resets {}", reauth: "Sign-in expired", refused: "Requests refused", used_up: "all used up",
             none: "no usable account", first: "first reset {}", out: "out",
         },
     };

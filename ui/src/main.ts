@@ -10,7 +10,6 @@ import {
   clock,
   countdown,
   displayName,
-  fullWindow,
   planOf,
   quotaPools,
   quotaTone,
@@ -86,14 +85,13 @@ function cross(): HTMLElement {
   return mark;
 }
 
-/** An account's meters, one for each of its windows. An unknown quota is an empty track. */
+/** An account's meters, one for each of its windows. An unknown quota is an empty track, a lost sign-in one with the X on it. */
 function accountBars(account: HubAccount): HTMLElement {
   const windows = accountWindows(account);
-  const full = fullWindow(windows);
-  const cell = el("div", account.active ? "ri-acc cur" : "ri-acc");
-  if (account.flag === "reauth") cell.append(cross());
+  const cell = el("div", "ri-acc");
+  if (account.flag === "reauth") cell.append(bar(0, "off"), cross());
   else if (!windows.length) cell.append(bar(0, "off"));
-  else cell.append(...windows.map((w) => bar(w.used, quotaTone(account, w.used), full && w !== full ? "aside" : "")));
+  else cell.append(...windows.map((w) => bar(w.used, quotaTone(account, w.used))));
   return cell;
 }
 
@@ -165,6 +163,7 @@ function renderRail(ordered: readonly ProviderDef[], selected: ProviderDef | und
     );
     // One place per account; a provider without accounts keeps a single empty track.
     const bars = el("div", "ri-bars");
+    bars.style.setProperty("--per-line", String(accs.length === 4 ? 2 : Math.min(3, accs.length || 1)));
     if (accs.length) bars.append(...accs.map(accountBars));
     else bars.appendChild(bar(0, "off"));
     item.append(top, bars);
@@ -317,8 +316,9 @@ function accountRow(account: HubAccount, prov: ProviderDef, several: boolean, ta
     // With a third word in the line the name needs the room; the figure says the same as the bar.
     line(el("span", part("win ell"), w.label), due ? null : bar(w.used, quotaTone(account, w.used), part("mini")), el("b", part("fig"), w.said), timeLeft(w.resetAt, part("left")));
   }
-  const lost = account.flag === "reauth";
-  if (word) line(lost ? cross() : null, el("b", lost ? "fig bad" : "fig", word), resetAt ? timeLeft(resetAt, "left") : null);
+  const said = el("b", account.flag === "reauth" ? "fig bad" : "fig", word);
+  if (account.flag === "reauth") said.prepend(cross());
+  if (word) line(said, resetAt ? timeLeft(resetAt, "left") : null);
   if (due && windows.length) figures.classList.add("narrow");
   if (word) figures.classList.add("word");
   open.append(figures);

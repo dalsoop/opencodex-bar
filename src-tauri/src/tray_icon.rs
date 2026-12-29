@@ -1,6 +1,6 @@
 use tauri::image::Image;
 
-/// The provider's colour tells the slots apart. Grey is a slot that is used up; a red X alone is one that needs a sign-in.
+/// The provider's colour tells the slots apart. Grey is a slot that is used up; a red X over an empty meter is one whose sign-in expired.
 const MUTED: (u8, u8, u8) = (142, 142, 147);
 const RED: (u8, u8, u8) = (255, 59, 48);
 
@@ -101,7 +101,8 @@ fn draw_glyph(buf: &mut [u8], w: usize, h: usize, x: i32, y: i32, scale: i32, si
 /// One slot's meter: how much of the active account's quota is used. Two windows share its height, one under the other.
 #[allow(clippy::too_many_arguments)]
 fn draw_meter(buf: &mut [u8], w: usize, h: usize, x: i32, y: i32, mw: i32, mh: i32, slot: &BarSlot, alpha: f32) {
-    let ((_, (r, g, b)), shares) = (slot_look(slot), &slot.shares);
+    let (sign, (r, g, b)) = slot_look(slot);
+    let shares: &[f64] = if sign == 'X' { &[] } else { &slot.shares };
     let gap = if mh >= 8 { 2 } else { 1 };
     let (y, each) = if shares.len() > 1 { (y - 1, mh / 2) } else { (y, mh) };
     for row in 0..shares.len().clamp(1, 2) {
@@ -150,10 +151,6 @@ fn render_wide_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
         let dx = cx + (col_w - 5 * sx) / 2;
 
         let (sign, col) = slot_look(slot);
-        if sign == 'X' {
-            draw_glyph(&mut buf, w, h, dx, (h as i32 - 7 * sx) / 2, sx, sign, col, alpha_scale);
-            continue;
-        }
         draw_meter(&mut buf, w, h, bx, bar_y, bar_w, bar_h, slot, alpha_scale);
         draw_glyph(&mut buf, w, h, dx, 2, sx, sign, col, alpha_scale);
     }
@@ -208,10 +205,6 @@ fn render_square_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
         let (sign, col) = slot_look(slot);
         let sx = 2;
         let dx = (w as i32 - 5 * sx) / 2;
-        if sign == 'X' {
-            draw_glyph(&mut buf, w, h, dx, (h as i32 - 7 * sx) / 2, sx, sign, col, alpha_scale);
-            return Image::new_owned(buf, w as u32, h as u32);
-        }
         draw_glyph(&mut buf, w, h, dx, 4, sx, sign, col, alpha_scale);
         let bx = 4;
         let bw = 24;
@@ -225,9 +218,9 @@ fn render_square_tray_image(slots: &[BarSlot], stale: bool) -> Image<'static> {
         let bw = 24;
         for (idx, slot) in visible.iter().enumerate() {
             let by = start_y + idx as i32 * (bh + gap);
-            match slot_look(slot) {
-                ('X', col) => draw_glyph(&mut buf, w, h, (w as i32 - 5) / 2, by + (bh - 7) / 2, 1, 'X', col, alpha_scale),
-                _ => draw_meter(&mut buf, w, h, bx, by, bw, bh, slot, alpha_scale),
+            draw_meter(&mut buf, w, h, bx, by, bw, bh, slot, alpha_scale);
+            if let ('X', col) = slot_look(slot) {
+                draw_glyph(&mut buf, w, h, (w as i32 - 5) / 2, by + (bh - 7) / 2, 1, 'X', col, alpha_scale);
             }
         }
     }
@@ -274,13 +267,11 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_sign_in_is_a_red_x_without_a_meter_and_nothing_else_is_red() {
+    fn a_lost_sign_in_is_a_red_x_over_an_empty_meter_and_nothing_else_is_red() {
         let lost = |usable_count| BarSlot { needs_reauth: true, ..slot(&[100.0], false, usable_count) };
         assert_eq!([0, 1].map(|usable| slot_look(&lost(usable))), [('X', RED), ('1', MUTED)]);
-        let reds = |slot: BarSlot| render_tray_image(&[slot], false).rgba().chunks(4).filter(|p| p[3] == 255 && p[0] == RED.0 && p[1] == RED.1).count();
-        assert!(reds(lost(0)) > 0);
-        assert_eq!([reds(lost(1)), reds(slot(&[100.0], false, 0))], [0, 0]);
-        let drawn = render_tray_image(&[lost(0)], false).rgba().chunks(4).filter(|p| p[3] == 255 && (p[0], p[1], p[2]) != RED).count();
-        assert!(cfg!(not(target_os = "macos")) || drawn == 0);
+        let solid = |slot: BarSlot, colour| render_tray_image(&[slot], false).rgba().chunks(4).filter(|p| p[3] == 255 && (p[0], p[1], p[2]) == colour).count();
+        assert!(solid(lost(0), RED) > 0 && solid(lost(0), MUTED) == 0);
+        assert_eq!([solid(lost(1), RED), solid(slot(&[100.0], false, 0), RED)], [0, 0]);
     }
 }

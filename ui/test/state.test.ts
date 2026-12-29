@@ -82,7 +82,7 @@ test("the window does with an account what the Hub's reader names, and nothing w
 
 test("only a block that a reading contradicts asks whether it was paid", () => {
   const said = (flag: AccountFlag) => rowFigure(account(flag, { blockEnded: true, backAt: at(17) })).word;
-  expect((["rateLimited", "quotaLimited", "refused", "reauth", "paused"] as const).map(said)).toEqual(["결제했으면", "결제했으면", "요청 거부됨", "다시 로그인 필요", "일시 중지"]);
+  expect((["rateLimited", "quotaLimited", "refused", "reauth", "paused"] as const).map(said)).toEqual(["결제했으면", "결제했으면", "요청 거부됨", "로그인 만료", "일시 중지"]);
   // Simply used up: the figure and the time left stay, whatever the Hub's reader says.
   const full = { usedPercent: 100, backAt: at(16), quota: { fiveHourPercent: 100, fiveHourResetAt: at(16), weeklyPercent: 40 } };
   for (const blockEnded of [undefined, false, true]) {
@@ -129,7 +129,7 @@ test("in words an account names what is used of each window, which one is full u
   expect(figure(account("quotaExhausted", { quota: pair(100, 31), backAt: at(16) }))).toBe("5시간 100% 사용 · 16:00 초기화");
   expect(figure(account("quotaExhausted", { quota: pair(8, 100), backAt: at(17, 0, 31) }))).toBe("주간 100% 사용 · 12월 31일 17:00 초기화");
   expect(figure(account("quotaExhausted", { quota: pair(100, 100), backAt: at(17, 0, 31) }))).toBe("주간 100% 사용 · 12월 31일 17:00 초기화");
-  expect((["rateLimited", "refused", "reauth", "paused", "stale"] as const).map((flag) => figure(account(flag)))).toEqual(["요청 제한", "요청 거부됨", "다시 로그인 필요", "일시 중지", "할당량 미확인"]);
+  expect((["rateLimited", "refused", "reauth", "paused", "stale"] as const).map((flag) => figure(account(flag)))).toEqual(["요청 제한", "요청 거부됨", "로그인 만료", "일시 중지", "할당량 미확인"]);
 });
 
 test("an account's line shows both windows by name, and lets the one step back that does not hold it", () => {
@@ -144,7 +144,7 @@ test("an account's line shows both windows by name, and lets the one step back t
   expect(shown("quotaExhausted", { quota: pair(100, 100), backAt: at(17, 0, 31) }).map(([label, , , aside]) => [label, aside])).toEqual([["5시간", "aside"], ["주간", ""]]);
   expect(shown("quotaFull", { quota: { fiveHourPercent: 100, weeklyPercent: 31 } })).toEqual([["5시간", "100% 사용", undefined, ""], ["주간", "31% 사용", undefined, "aside"]]);
   expect(line("rateLimited", { quota: pair(12, 71), backAt: at(15) })).toEqual({ windows: [], word: "요청 제한", resetAt: at(15) });
-  expect((["paused", "reauth", "refused"] as const).map((flag) => line(flag, { quota: pair(100, 71) }).word)).toEqual(["일시 중지", "다시 로그인 필요", "요청 거부됨"]);
+  expect((["paused", "reauth", "refused"] as const).map((flag) => line(flag, { quota: pair(100, 71) }).word)).toEqual(["일시 중지", "로그인 만료", "요청 거부됨"]);
   expect(line("stale", {}).word).toBe("할당량 미확인");
 });
 

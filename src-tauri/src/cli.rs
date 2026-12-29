@@ -485,7 +485,7 @@ pub fn maybe_run_cli() -> Option<i32> {
                             findings.push(json!({
                                 "id": "accounts.reauth",
                                 "severity": "warn",
-                                "title": format!("{} account(s) require re-authentication", reauth_cnt),
+                                "title": format!("{} account(s) with an expired sign-in", reauth_cnt),
                                 "checkKind": "behavioral",
                                 "remedy": "Re-authenticate the affected account(s) on your OpenCodex Hub"
                             }));
