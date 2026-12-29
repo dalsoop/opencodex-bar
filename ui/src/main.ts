@@ -120,8 +120,9 @@ function resolveSelection(ordered: readonly ProviderDef[]): ProviderDef | undefi
   // The first pinned provider with accounts, then the first with accounts, then simply the first one.
   const filled = ordered.filter((p) => accountsOf(p.id).length > 0);
   const fallback = filled.find((p) => currentConfig?.pinned.includes(p.id)) ?? filled[0] ?? ordered[0];
-  // Latch only once real Hub data is in, so the placeholder list cannot pin the choice.
-  selectedProviderId = hasHubData() && fallback ? fallback.id : null;
+  // Latch only once real Hub data is in and the setup is done, so that neither the placeholder list nor the pins from
+  // before the person's own choice pin it.
+  selectedProviderId = hasHubData() && currentConfig?.onboardingCompleted && fallback ? fallback.id : null;
   return fallback;
 }
 
