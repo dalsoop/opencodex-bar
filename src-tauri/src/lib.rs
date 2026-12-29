@@ -13,6 +13,8 @@ mod plain_models;
 mod plan_dates;
 #[cfg(desktop)]
 mod profiles;
+#[cfg(target_os = "macos")]
+mod start;
 #[cfg(desktop)]
 mod tray_icon;
 
@@ -45,6 +47,9 @@ use tray_icon::{render_tray_image, BarSlot};
 
 #[cfg(desktop)]
 const TRAY_ID: &str = "opencodex-bar-tray";
+/// The page's own width, in the popover and in the window.
+#[cfg(desktop)]
+const WIDTH: f64 = 560.0;
 #[cfg(desktop)]
 const BLUR_TOGGLE_GUARD_MS: u64 = 280;
 #[cfg(desktop)]
@@ -624,9 +629,7 @@ async fn open_onboarding(app: AppHandle) -> Result<(), String> {
     }
     if let Some(win) = app.get_webview_window("onboarding") {
         let _ = win.center();
-        let _ = win.show();
-        let _ = win.unminimize();
-        let _ = win.set_focus();
+        bring_forward(&win);
     }
     Ok(())
 }
@@ -644,6 +647,9 @@ async fn close_onboarding(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("onboarding") {
         let _ = win.hide();
     }
+    // The setup stood in the place of the window that a person's start opens.
+    #[cfg(target_os = "macos")]
+    open_window(&app).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -695,51 +701,47 @@ async fn open_dashboard(app: AppHandle, url: String) -> Result<(), String> {
     }
     if let Some(win) = app.get_webview_window("dashboard") {
         win.navigate(url).map_err(|e| e.to_string())?;
-        // `set_focus` does nothing to a minimized window; hiding and showing it again restores it.
-        let _ = win.hide();
-        let _ = win.show();
-        let _ = win.set_focus();
+        bring_forward(&win);
         return Ok(());
     }
-    tauri::WebviewWindowBuilder::new(&app, "dashboard", tauri::WebviewUrl::External(url))
+    let win = tauri::WebviewWindowBuilder::new(&app, "dashboard", tauri::WebviewUrl::External(url))
         .title("OpenCodex Hub")
         .inner_size(1100.0, 760.0)
         .center()
         .build()
         .map_err(|e| e.to_string())?;
+    bring_forward(&win);
     Ok(())
 }
 
 // Single full-screen webview on mobile: nothing to open, close or resize.
 #[cfg(mobile)]
 #[tauri::command]
-async fn resize_popover(_app: AppHandle, _height: f64) -> Result<(), String> {
+async fn fit_height(_height: f64) -> Result<(), String> {
     Ok(())
 }
 
 #[cfg(desktop)]
 #[tauri::command]
-async fn resize_popover(app: AppHandle, height: f64) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("popover") {
-        let clamped = height.clamp(320.0, 820.0);
-        let old_pos = win.outer_position().ok();
-        let old_size = win.outer_size().ok();
-        let scale = win.scale_factor().unwrap_or(1.0);
-        let _ = win.set_size(tauri::LogicalSize::new(560.0, clamped));
-        // Above a bottom tray the popover grows upward: keep its bottom edge where it was.
-        if ANCHORED_BOTTOM.load(Ordering::Relaxed) {
-            if let (Some(pos), Some(sz)) = (old_pos, old_size) {
-                if let Ok(Some(mon)) = win.current_monitor() {
-                    let mp = mon.position();
-                    let ms = mon.size();
-                    let new_h = (clamped * scale).round() as i32;
-                    let bottom = pos.y + sz.height as i32;
-                    let margin = (8.0 * scale).round() as i32;
-                    let min_y = mp.y + margin;
-                    let max_y = (mp.y + ms.height as i32 - new_h - margin).max(min_y);
-                    let new_y = (bottom - new_h).clamp(min_y, max_y);
-                    let _ = win.set_position(PhysicalPosition::new(pos.x, new_y));
-                }
+async fn fit_height(window: tauri::WebviewWindow, height: f64) -> Result<(), String> {
+    let clamped = height.clamp(320.0, 820.0);
+    let old_pos = window.outer_position().ok();
+    let old_size = window.outer_size().ok();
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let _ = window.set_size(tauri::LogicalSize::new(WIDTH, clamped));
+    // Above a bottom tray the popover grows upward: keep its bottom edge where it was.
+    if window.label() == "popover" && ANCHORED_BOTTOM.load(Ordering::Relaxed) {
+        if let (Some(pos), Some(sz)) = (old_pos, old_size) {
+            if let Ok(Some(mon)) = window.current_monitor() {
+                let mp = mon.position();
+                let ms = mon.size();
+                let new_h = (clamped * scale).round() as i32;
+                let bottom = pos.y + sz.height as i32;
+                let margin = (8.0 * scale).round() as i32;
+                let min_y = mp.y + margin;
+                let max_y = (mp.y + ms.height as i32 - new_h - margin).max(min_y);
+                let new_y = (bottom - new_h).clamp(min_y, max_y);
+                let _ = window.set_position(PhysicalPosition::new(pos.x, new_y));
             }
         }
     }
@@ -885,12 +887,79 @@ fn toggle_popover(app: &AppHandle, anchor: Option<TrayAnchor>, from_tray_click: 
     }
 }
 
+/// The windows with a title bar. The popover is none.
+#[cfg(target_os = "macos")]
+const WINDOWS: [&str; 3] = ["window", "onboarding", "dashboard"];
+
+/// Brings a window to the front. While one is open the app stands in the Dock and in the app switcher, where a person
+/// finds it again behind other windows.
+#[cfg(desktop)]
+fn bring_forward(win: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    let _ = win.app_handle().set_activation_policy(tauri::ActivationPolicy::Regular);
+    // `set_focus` does nothing to a minimized window.
+    let _ = win.unminimize();
+    let _ = win.show();
+    let _ = win.set_focus();
+}
+
+/// Out of the Dock again once no other window is open than the one that closes.
+#[cfg(target_os = "macos")]
+fn leave_dock(app: &AppHandle, closing: &str) {
+    let is_open = |win: tauri::WebviewWindow| win.is_visible().unwrap_or(false) || win.is_minimized().unwrap_or(false);
+    if !WINDOWS.iter().any(|label| *label != closing && app.get_webview_window(label).is_some_and(is_open)) {
+        let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    }
+}
+
+/// The popover's page in a window of its own, for a person who starts the app and may not see its menu bar icon: macOS
+/// hides the icons that have no room.
+#[cfg(target_os = "macos")]
+fn open_window(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(pop) = app.get_webview_window("popover") {
+        let _ = pop.hide();
+    }
+    let win = match app.get_webview_window("window") {
+        Some(win) => win,
+        None => tauri::WebviewWindowBuilder::new(app, "window", tauri::WebviewUrl::App("index.html".into()))
+            .title("GUJO OpenCodex Bar")
+            // The other styles lay the page under the title bar, and the window would be too low by its height.
+            .title_bar_style(tauri::TitleBarStyle::Transparent)
+            .inner_size(WIDTH, 520.0)
+            .resizable(false)
+            .maximizable(false)
+            .center()
+            .build()?,
+    };
+    bring_forward(&win);
+    Ok(())
+}
+
+/// The app was started while it runs. Where nothing is connected yet, the setup is what a person needs first.
+#[cfg(target_os = "macos")]
+fn started_again(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>().inner().clone();
+        let is_set_up = {
+            let state = state.lock().await;
+            state.config.onboarding_completed || state.snapshot.as_ref().is_some_and(|s| !s.providers.is_empty())
+        };
+        if is_set_up {
+            open_window(&app).map_err(|e| e.to_string())
+        } else {
+            open_onboarding(app).await
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(desktop)]
     if let Some(code) = cli::maybe_run_cli() {
         std::process::exit(code);
     }
+    #[cfg(target_os = "macos")]
+    let in_background = start::take_background_mark();
     let cfg = load_config();
     let shared: AppState = Arc::new(Mutex::new(SharedState {
         config: cfg.clone(),
@@ -918,7 +987,7 @@ pub fn run() {
             follow_sign_in,
             update_config,
             toggle_pin,
-            resize_popover,
+            fit_height,
             open_onboarding,
             close_onboarding,
             open_dashboard,
@@ -946,15 +1015,23 @@ pub fn run() {
                     let _ = window.hide();
                 }
             }
-        } else if window.label() == "onboarding" {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        } else if let WindowEvent::CloseRequested { api, .. } = event {
+            // Both keep their place and what they show for the next time.
+            if matches!(window.label(), "onboarding" | "window") {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            #[cfg(target_os = "macos")]
+            leave_dock(window.app_handle(), window.label());
         }
     });
 
-    builder
+    // Otherwise every start takes the front, also one at login. A window that opens brings the app forward itself.
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(false);
+
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut app = builder
         .setup(move |app| {
             #[cfg(mobile)]
             {
@@ -982,8 +1059,13 @@ pub fn run() {
 
             #[cfg(desktop)]
             {
+                #[cfg(not(target_os = "macos"))]
+                let by_person = true;
+                // The event that tells a login item is at hand only now.
                 #[cfg(target_os = "macos")]
-                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                let by_person = !in_background && start::is_no_login_item();
+                #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
+                let by_person = !gujo::updated_without_window() && by_person;
 
                 #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
                 gujo::setup(resolve_lang(&cfg.language));
@@ -1054,12 +1136,17 @@ pub fn run() {
                     })
                     .build(app)?;
 
-                // First-run onboarding: if not yet completed and nobody set the credentials, open dedicated native onboarding window.
-                if !cfg.onboarding_completed && !resolve_creds(&cfg).is_some_and(|creds| !plain::is_plain(&creds)) {
-                    if let Some(win) = app.get_webview_window("onboarding") {
-                        let _ = win.center();
-                        let _ = win.show();
-                        let _ = win.set_focus();
+                if by_person {
+                    // Not yet set up, and nobody gave a key another way.
+                    let is_new = !cfg.onboarding_completed && !resolve_creds(&cfg).is_some_and(|creds| !plain::is_plain(&creds));
+                    if is_new {
+                        if let Some(win) = app.get_webview_window("onboarding") {
+                            let _ = win.center();
+                            bring_forward(&win);
+                        }
+                    } else {
+                        #[cfg(target_os = "macos")]
+                        open_window(app.handle())?;
                     }
                 }
             }
@@ -1079,8 +1166,19 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("error while running GUJO OpenCodex Bar");
+    // Before it runs: otherwise every start puts the icon into the Dock for a moment.
+    #[cfg(target_os = "macos")]
+    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    app.run(|_app, _event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = _event {
+            if start::wants_front() {
+                started_again(_app.clone());
+            }
+        }
+    });
 }
 
 #[cfg(test)]

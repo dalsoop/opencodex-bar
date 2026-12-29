@@ -96,6 +96,10 @@ button:focus-visible, .input:focus-visible, .pin-item input:focus-visible {
   overflow: hidden;
 }
 
+/* In the app's own window the system draws the frame. */
+.own-window body { background: var(--bg); }
+.own-window .shell { border: 0; border-radius: 0; }
+
 .shell.one { grid-template-columns: minmax(0, 1fr); }
 .shell.one > .rail { display: none; }
 

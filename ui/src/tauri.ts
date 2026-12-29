@@ -33,7 +33,7 @@ interface TauriGlobal {
     openUrl(url: string): Promise<void>;
   };
   window: {
-    getCurrentWindow(): { setTitle(title: string): Promise<void> };
+    getCurrentWindow(): { label: string; setTitle(title: string): Promise<void> };
   };
 }
 
@@ -115,8 +115,14 @@ export function changePlanDate(ownId: string, change: PlanDateWish): Promise<Pla
   return window.__TAURI__.core.invoke<PlanDates>("change_plan_date", { ownId, change });
 }
 
-export function resizePopover(height: number): Promise<void> {
-  return window.__TAURI__.core.invoke<void>("resize_popover", { height });
+/** Gives this window, the popover or the app's own, the height of its content. */
+export function fitWindow(height: number): Promise<void> {
+  return window.__TAURI__.core.invoke<void>("fit_height", { height });
+}
+
+/** The page stands in the app's own window, with a title bar, and not in the popover. */
+export function isOwnWindow(): boolean {
+  return window.__TAURI__.window.getCurrentWindow().label === "window";
 }
 
 export function openOnboarding(): Promise<void> {

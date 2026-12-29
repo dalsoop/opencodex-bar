@@ -26,6 +26,8 @@
   <img src='docs/screenshots/popover-main.png' alt='GUJO OpenCodex Bar popover: the accounts of each provider with the share of every quota that is used' width='760' />
 </p>
 
+Click the icon in the menu bar. If you cannot see it, because macOS hides the icons that have no room, open the app again: on a Mac the same content then comes up in a window of its own. Closing that window leaves the app in the menu bar.
+
 ## Four tabs
 
 - **Accounts**: one line per account, in the order in which OpenCodex uses them: the one in use, the next ones, then those that come back later, the paused ones last. Each line says how much is used of the 5 hours and of the week, and how long until each of them resets. Point at a line, or go to it with the keyboard, for every quota, its reset and the reason of a block. Click it to enter the day on which you paid for the subscription, from which the next payment is worked out month after month, or the day on which a cancelled one ends, and to open the provider's page of that subscription in a browser profile of its own for that account. The day is kept on this computer only.
@@ -141,6 +143,8 @@ ssh other-computer cat .opencodex/admin-api-token | "$BIN" setup --hub "https://
 | `clients` | Shows how Claude Code and Codex on this computer are connected. |
 | `client` | Changes one of them: `--client claude\|codex` with `--route opencodex\|own`, `--model <name>` or `--undo`. |
 | `capabilities` | Lists commands, flags and exit codes. |
+
+On a Mac, a start by a person opens the window. A script that wants only the menu bar icon says so: `open -g --env GUJO_START=background -a "OpenCodex Bar"`.
 
 Exit codes: `0` success, `1` failure, `64` wrong usage.
 
