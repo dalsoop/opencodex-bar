@@ -18,6 +18,8 @@ const NOT_OPENCODEX: &str = "err:not_opencodex";
 
 /// opencodex asks the providers now and then before it answers, and gives one that hangs 8 seconds.
 const TIMEOUT: Duration = Duration::from_secs(25);
+/// A change makes it write the programs' model lists anew; its own page waits this long.
+const CHANGE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// What an address without our reader answers, or the reader to a key that it does not know.
 pub const NO_READER: [&str; 2] = ["err:http:401", "err:http:404"];
@@ -74,7 +76,7 @@ pub fn is_plain(creds: &ResolvedCreds) -> bool {
 }
 
 /// An opencodex that took the key.
-struct Opencodex {
+pub struct Opencodex {
     base: String,
     creds: ResolvedCreds,
     /// The Codex account in use; none before its first request.
@@ -82,7 +84,7 @@ struct Opencodex {
 }
 
 impl Opencodex {
-    async fn open(cfg: &AppConfig, creds: &ResolvedCreds) -> Result<Self, String> {
+    pub async fn open(cfg: &AppConfig, creds: &ResolvedCreds) -> Result<Self, String> {
         let mut found = Self { base: address(cfg).to_string(), creds: creds.clone(), codex: None };
         let mut answer = found.get("/api/codex-auth/active").await;
         // opencodex makes a new token when it is installed anew; the one read before is then an old one.
@@ -97,9 +99,10 @@ impl Opencodex {
         Ok(found)
     }
 
-    async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Result<(u16, Value), String> {
+    pub async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Result<(u16, Value), String> {
         // A redirect must not carry the key to another host.
-        let client = reqwest::Client::builder().timeout(TIMEOUT).redirect(reqwest::redirect::Policy::none()).user_agent("opencodex-bar/0.1");
+        let timeout = if method == Method::GET { TIMEOUT } else { CHANGE_TIMEOUT };
+        let client = reqwest::Client::builder().timeout(timeout).redirect(reqwest::redirect::Policy::none()).user_agent("opencodex-bar/0.1");
         let client = client.build().map_err(|e| e.to_string())?;
         let mut req = client.request(method, format!("{}{path}", self.base)).header("x-opencodex-api-key", &self.creds.read_key).header("accept", "application/json");
         if !self.creds.cf_id.is_empty() && !self.creds.cf_secret.is_empty() {
@@ -116,7 +119,7 @@ impl Opencodex {
     }
 
     /// An address that this version of opencodex does not have, or a provider that it does not know, tells nothing.
-    async fn get(&self, path: &str) -> Result<Value, String> {
+    pub async fn get(&self, path: &str) -> Result<Value, String> {
         match self.ask(Method::GET, path, None).await? {
             (200..=299, answer) => Ok(answer),
             (400..=499, _) => Ok(Value::Null),

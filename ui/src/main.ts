@@ -6,7 +6,6 @@ import { NO_OPENCODEX, getLocale, setLocale, setupError, t, translateBackendErro
 import {
   DEFAULT_HUB,
   DEFAULT_PINNED,
-  accountWindows,
   clock,
   countdown,
   displayName,
@@ -17,7 +16,7 @@ import {
   resolveProviders,
 } from "./providers";
 import { isListLate, leaveModels, modelsMark, readModels, renderModels } from "./modelPane";
-import { button, forgetProblem, type Host } from "./parts";
+import { accountBars, cross, button, forgetProblem, type Host } from "./parts";
 import { isEnteringPlanDate, planDateLine } from "./planDateLine";
 import { planDateMark, planDateOf, planDateText, readPlanDates } from "./planDates";
 import { askOwn, leavePrograms, programs, programsMark, readPrograms, renderProgramRail, renderPrograms } from "./programs";
@@ -29,7 +28,6 @@ import {
   figure,
   gapLine,
   isBlocked,
-  isPlain,
   isOldReading,
   isUnread,
   mayBePaid,
@@ -76,24 +74,6 @@ let selectedProviderId: ProviderId | null = null;
 
 const STAR_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.9l1.85 3.86 4.2.57-3.07 2.94.76 4.2L8 11.42l-3.74 2.05.76-4.2L1.95 6.33l4.2-.57z"/></svg>';
-
-/** The sign of a lost sign-in, and of nothing else. */
-function cross(): HTMLElement {
-  const mark = el("i", "cross");
-  mark.setAttribute("aria-hidden", "true");
-  mark.innerHTML = '<svg viewBox="0 0 8 8"><path d="M1.1 1.1l5.8 5.8M6.9 1.1l-5.8 5.8"/></svg>';
-  return mark;
-}
-
-/** An account's meters, one for each of its windows. An unknown quota is an empty track, a lost sign-in one with the X on it. */
-function accountBars(account: HubAccount): HTMLElement {
-  const windows = accountWindows(account);
-  const cell = el("div", "ri-acc");
-  if (account.flag === "reauth") cell.append(bar(0, "off"), cross());
-  else if (!windows.length) cell.append(bar(0, "off"));
-  else cell.append(...windows.map((w) => bar(w.used, quotaTone(account, w.used))));
-  return cell;
-}
 
 function fitHeight(): void {
   requestAnimationFrame(() => {
@@ -496,7 +476,7 @@ function renderTabs(): void {
     models: modelsMark(currentSnapshot),
     coupons: tickets ? el("span", "cnt", String(tickets)) : null,
   };
-  const tabs = (["accounts", "programs", "models", "coupons"] as const).filter((name) => (name !== "programs" || programs().length) && (name !== "models" || !isPlain(currentSnapshot)));
+  const tabs = (["accounts", "programs", "models", "coupons"] as const).filter((name) => name !== "programs" || programs().length);
   list.replaceChildren(
     ...tabs.map((name, i) => {
       const on = name === tab;
@@ -518,7 +498,6 @@ function renderTabs(): void {
 }
 
 function renderMain(): void {
-  if (tab === "models" && isPlain(currentSnapshot)) tab = "accounts";
   const views: Record<Tab, string> = { accounts: "view-main", programs: "view-programs", models: "view-models", coupons: "view-coupons" };
   for (const [name, id] of Object.entries(views)) byId<HTMLElement>(id).classList.toggle("hidden", settingsOpen || name !== tab);
   byId<HTMLElement>("view-settings").classList.toggle("hidden", !settingsOpen);

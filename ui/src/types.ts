@@ -204,6 +204,15 @@ export interface ListedModel {
   used?: { requests: number; by: { name: string | null; requests: number }[] } | null;
   /** The settings of the Hub that name it, such as "combo:fast". */
   in?: string[] | null;
+  /** The models behind a combo, where opencodex says them; `quotaOnly` hands over for a used-up quota alone. */
+  relay?: { targets: { provider: ProviderId; id: string }[]; strategy?: string | null; quotaOnly?: boolean } | null;
+  /** The name that a person gave it, under which programs ask for it. */
+  alias?: string | null;
+  /** Added by a person, not by its provider's own list. */
+  custom?: boolean;
+  /** It can be asked for as a Fast variant, and the tokens it takes. Else the lists of the programs say so. */
+  fast?: boolean;
+  window?: number | null;
 }
 
 export interface ModelList {
