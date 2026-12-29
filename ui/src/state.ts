@@ -1,6 +1,6 @@
 import { t } from "./i18n";
-import { ago, clock, countdown, displayName, headline, quotaPools, toMs } from "./providers";
-import type { AccountAct, HubAccount, HubSnapshot, ProviderDef, ProviderId, ProviderOut } from "./types";
+import { type QuotaRow, accountWindows, ago, clock, countdown, displayName, fullWindow, quotaPools, toMs } from "./providers";
+import type { AccountAct, HubAccount, HubSnapshot, ProviderDef, ProviderOut } from "./types";
 
 const PAUSE_REASONS: Readonly<Record<string, string>> = {
   organization_disabled: "organizationDisabled",
@@ -85,23 +85,46 @@ export function accountState(account: HubAccount): AccountState {
   }
 }
 
-/** The one thing about an account that matters now: what is used, when it returns, or what is wrong with it. */
-export function figure(account: HubAccount, provider: ProviderId): string {
-  if (isBlocked(account)) return account.backAt ? t("quota.resetsAt", { when: clock(account.backAt) }) : accountState(account).word;
-  const lead = headline(account, provider);
-  return lead ? t("quota.usedPercent", { pct: Math.round(lead.used) }) : t("acctTable.flag.stale");
+const share = (used: number): string => t("quota.usedPercent", { pct: Math.round(used) });
+
+/** What matters about an account now, in words: what is used of each window, which one is full until when, or what is wrong. */
+export function figure(account: HubAccount): string {
+  const windows = accountWindows(account);
+  if (isBlocked(account)) {
+    const full = needsPerson(account) ? undefined : fullWindow(windows);
+    const word = full ? `${full.label} ${share(full.used)}` : accountState(account).word;
+    return account.backAt ? `${word} · ${t("quota.resetsAt", { when: clock(account.backAt) })}` : word;
+  }
+  if (!windows.length) return t("acctTable.flag.stale");
+  return t("figure.used", { shares: windows.map((w) => `${w.label} ${Math.round(w.used)}%`).join(" · ") });
+}
+
+export interface RowWindow extends QuotaRow {
+  said: string;
+  /** Beside a full window, which holds the account until it resets, the other one steps back. */
+  aside: boolean;
 }
 
 /**
- * What an account's line says: the share of its leading window with the time that window has left, for a used-up account
- * the time until it is back. `share` is false for a word that no meter goes with.
+ * What an account's line shows: its windows, each with the time it has left, the one that holds a used-up account with
+ * the time until that is back. A `word` stands alone where no share says enough.
  */
-export function rowFigure(account: HubAccount, provider: ProviderId): { said: string; share: boolean; resetAt?: number | null } {
-  const lead = headline(account, provider);
-  if (!isBlocked(account)) return { said: figure(account, provider), share: true, resetAt: lead?.resetAt };
-  if (mayBePaid(account)) return { said: t("state.paid"), share: false };
-  const share = Boolean(account.backAt && lead && lead.used >= 100);
-  return { said: share ? t("quota.usedPercent", { pct: 100 }) : accountState(account).word, share, resetAt: account.backAt };
+export function rowFigure(account: HubAccount): { windows: RowWindow[]; word: string; resetAt?: number | null } {
+  const windows = accountWindows(account);
+  const full = fullWindow(windows);
+  const blocked = isBlocked(account);
+  if (blocked && mayBePaid(account)) return { windows: [], word: t("state.paid") };
+  if (blocked && (!full || needsPerson(account))) return { windows: [], word: accountState(account).word, resetAt: account.backAt };
+  if (!windows.length) return { windows: [], word: t("acctTable.flag.stale") };
+  return {
+    windows: windows.map((w) => ({
+      ...w,
+      said: share(w.used),
+      resetAt: w === full && blocked ? account.backAt : w.resetAt,
+      aside: Boolean(full) && w !== full,
+    })),
+    word: "",
+  };
 }
 
 /** A quota older than this shows when it was read: the Hub does not ask for accounts whose sign-in that could cost. */
@@ -124,6 +147,7 @@ export function readingNote(account: HubAccount): string {
     const key = `pws.quotaFailure.${quotaFailure}`;
     return [t("reading.failed", { reason: t(key) === key ? t("reading.noReason") : t(key) }), last].filter(Boolean).join(" ");
   }
+  if (!measured && account.readOnlyInUse) return t("reading.onlyInUse");
   if (!measured) return t(account.flag === "ok" ? "pws.quotaUnavailable" : "reading.none");
   return last;
 }
@@ -161,9 +185,13 @@ export function providerNotice(prov: ProviderDef, snapshot: HubSnapshot, account
   const out = snapshot.out?.[prov.id];
   if (out) return outLine(prov.name, out);
   const usable = accounts.filter((a) => a.usable);
-  const used = Math.round(usable[0]?.usedPercent ?? 0);
-  return accounts.length > 1 && usable.length === 1 && used >= NEAR_LIMIT ? t("notice.lastOne", { name: prov.name, used }) : "";
+  const [fuller] = accounts.length > 1 && usable.length === 1 ? accountWindows(usable[0]).sort((a, b) => b.used - a.used) : [];
+  const used = Math.round(fuller?.used ?? 0);
+  return used >= NEAR_LIMIT ? t("notice.lastOne", { name: prov.name, window: fuller.label, used }) : "";
 }
+
+/** Read without our reader: opencodex itself says nothing about its models here. */
+export const isPlain = (snapshot: HubSnapshot | null): boolean => ["opencodex", "keychain"].includes(snapshot?.authSource ?? "");
 
 /** Nothing has been read yet, and that is not worth a word yet. */
 export const isUnread = (snapshot: HubSnapshot | null): boolean =>

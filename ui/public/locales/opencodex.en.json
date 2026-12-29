@@ -14,8 +14,6 @@
   "acctTable.fiveHour": "5h",
   "acctTable.weekly": "Week",
   "quota.monthlyLimit": "30-day limit",
-  "quota.fiveHourLimit": "5-hour limit",
-  "quota.weeklyLimit": "Weekly limit",
   "quota.resetsIn": "Resets in {time}",
   "quota.resetsToday": "Resets today at {time}",
   "quota.resetsTomorrow": "Resets tomorrow at {time}",

@@ -69,7 +69,8 @@ test("with a change of the map in force the way out of a used-up model is to und
 });
 
 test("a refused account blocks the refused family only, and another account is one press away", () => {
-  const refused = [account("a001", "refused", { active: true, refused: { model: "opus", since: now } }), account("b001", "ok", { usedPercent: 40 }), account("c001", "ok", { usedPercent: 5 })];
+  const refused = [account("a001", "refused", { active: true, refused: { model: "opus", since: now } }), account("b001", "ok", { quota: { fiveHourPercent: 95, weeklyPercent: 5 } }), account("c001", "ok", { quota: { fiveHourPercent: 10, weeklyPercent: 40 } })];
+  // The one whose fuller window has the most left.
   expect(blocked(program(), snap(refused))?.ways[0]).toMatchObject({ kind: "account", label: "c001@example.com 계정으로 전환" });
   expect(blocked(program({ model: "sonnet" }), snap(refused))).toBeNull();
 });

@@ -3,7 +3,7 @@ import { byId, el, providerIcon, redraw } from "./dom";
 import { t } from "./i18n";
 import { askActs, box, button, forgetProblem, oneLine, problemBox, run, undoMap, type Host } from "./parts";
 import { clock, displayName, getProviderDef } from "./providers";
-import { figure } from "./state";
+import { figure, isPlain } from "./state";
 import { changeClient, clientStates } from "./tauri";
 import { withTip } from "./tip";
 import type { ClientId, ClientState, ClientWish, HubSnapshot, Route } from "./types";
@@ -151,14 +151,14 @@ function factsCard(state: ClientState, snap: HubSnapshot | null): HTMLElement {
     return factsWith("", [
       asked,
       [t("fact.served"), last.served, el("span", "s", other ? t("fact.insteadOf", { model: last.asked }) : t("fact.allMacs", { time: clock(last.at) }))],
-      [t("fact.account"), last.name, last.account ? el("span", "s", figure(last.account, last.provider)) : null],
+      [t("fact.account"), last.name, last.account ? el("span", "s", figure(last.account)) : null],
     ]);
   }
   const { provider } = answering(state, snap);
   const accounts = snap?.providers?.[provider] ?? [];
   const active = accounts.find((a) => a.active);
   if (!active) return box("fcard", facts([asked]));
-  return box("fcard", facts([asked, [t("fact.active", { name: getProviderDef(provider).name }), displayName(active), el("span", "s", figure(active, provider))]]));
+  return box("fcard", facts([asked, [t("fact.active", { name: getProviderDef(provider).name }), displayName(active), el("span", "s", figure(active))]]));
 }
 
 /** The question before a new connection, with what stops working or needs a person then. */
@@ -224,7 +224,7 @@ function drawPrograms(host: Host, root: HTMLElement): void {
     box(
       "under",
       state.route === "opencodex" ? button("way", t("prog.accounts", { name: getProviderDef(accounts).name }), "accounts", () => host.showAccounts(accounts)) : null,
-      button("way", t("prog.models"), "models", () => host.showModels())
+      isPlain(host.snapshot()) ? null : button("way", t("prog.models"), "models", () => host.showModels())
     ),
   ];
   root.append(...parts.filter((part) => part !== null));

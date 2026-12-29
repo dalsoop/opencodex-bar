@@ -1,13 +1,18 @@
-import { getLocale, setLocale, t, translateBackendError } from "./i18n";
+import { NO_OPENCODEX, getLocale, setLocale, t, translateBackendError } from "./i18n";
 import {
   DEFAULT_HUB,
   DEFAULT_PINNED,
+  accountWindows,
   countAccounts,
+  firstPins,
+  quotaTone,
   resolveProviders,
 } from "./providers";
 import {
+  OPENCODEX_SITE,
   closeOnboarding,
   getState,
+  openExternalUrl,
   reloadConfigAndRefresh,
   updateConfig,
 } from "./tauri";
@@ -42,7 +47,13 @@ let agentPollTimer: ReturnType<typeof setInterval> | null = null;
 let agentPolling = false;
 let hubState: HubState = "pending";
 let hubMessage: (() => string) | null = null;
+let hubError = "";
 let fieldsRevision = 0;
+/** Fields were typed and not saved: what the app reads then is about other settings. */
+let isTyped = false;
+let pickedLanguage: LanguagePref | null = null;
+/** The person has chosen the menu bar's providers here: from then on that choice stays. */
+let isPinsPicked = false;
 let advanceTimer: ReturnType<typeof setTimeout> | null = null;
 let closing = false;
 
@@ -64,9 +75,9 @@ function renderLang(): void {
 function buildAgentPrompt(): string {
   const bin = exePathStr || "/Applications/OpenCodex Bar.app/Contents/MacOS/opencodex-bar";
   if (getLocale() === "ko") {
-    return `GUJO OpenCodex Bar 공식 CLI로 내 OpenCodex Hub에 연결해줘 (config.json 직접 수정 금지).\n1) "${bin}" capabilities --json\n2) 내 Hub 주소와 Read Key(필요시 --cf-id/--cf-secret)를 찾아 실행:\n   "${bin}" setup --hub "<URL>" --read-key "<KEY>" --json\n3) "${bin}" doctor --json 으로 연결 확인`;
+    return `GUJO OpenCodex Bar를 내 OpenCodex에 연결해줘. config.json은 직접 고치지 마.\n1) OpenCodex가 없으면 ${OPENCODEX_SITE} 안내대로 설치하고 켜줘.\n2) 이 컴퓨터의 OpenCodex: "${bin}" setup --hub ${DEFAULT_HUB} --json\n   다른 컴퓨터의 OpenCodex: 그 컴퓨터의 ~/.opencodex/admin-api-token 파일을 화면에 띄우지 말고 바로 넘겨줘:\n   … | "${bin}" setup --hub "<주소>" --read-key - --json\n3) "${bin}" doctor --json 으로 확인`;
   }
-  return `Connect GUJO OpenCodex Bar to my OpenCodex Hub using its official CLI (do not edit config.json directly).\n1) "${bin}" capabilities --json\n2) Find my Hub URL and Read Key (plus --cf-id/--cf-secret if used) and run:\n   "${bin}" setup --hub "<URL>" --read-key "<KEY>" --json\n3) Verify with "${bin}" doctor --json`;
+  return `Connect GUJO OpenCodex Bar to my OpenCodex. Do not edit config.json yourself.\n1) If OpenCodex is missing, install and start it as ${OPENCODEX_SITE} says.\n2) OpenCodex on this computer: "${bin}" setup --hub ${DEFAULT_HUB} --json\n   OpenCodex on another computer: pipe that computer's ~/.opencodex/admin-api-token without printing it:\n   … | "${bin}" setup --hub "<address>" --read-key - --json\n3) Verify with "${bin}" doctor --json`;
 }
 
 function renderAgentPane(): void {
@@ -98,34 +109,32 @@ function stopAgentPoll(): void {
 }
 
 async function pollAgentConfig(manualTrigger = false): Promise<void> {
-  if (agentPolling || closing || step !== 2 || setupMode !== "agent") return;
+  if (agentPolling || closing || step !== 2 || hubState === "busy" || isTyped) return;
   agentPolling = true;
   if (manualTrigger) {
     byId("ob-agent-msg").textContent = t("settings.testing");
   }
+  const revision = fieldsRevision;
   try {
     const res = await reloadConfigAndRefresh();
     if (res?.exePath) exePathStr = res.exePath;
     if (res?.config) currentConfig = res.config;
     const snap = res?.snapshot ?? null;
+    // Typed or pressed meanwhile: this answer is about the settings before that.
+    if (revision !== fieldsRevision || (hubState as HubState) === "busy") return;
     if (snap && !snap.error) {
       snapshot = snap;
       const count = countAccounts(snap);
       setHubState("done", () => t("onboarding.connectedCount", { count }));
-      renderAgentPane();
       stopAgentPoll();
       advanceTimer = setTimeout(() => {
         if (step === 2) goTo(3);
       }, ADVANCE_DELAY_MS);
-    } else if (snap && snap.error && manualTrigger) {
-      const errRaw = snap.error;
-      setHubState("error", () => t("settings.errorPrefix", { err: translateBackendError(errRaw) }));
-      renderAgentPane();
-    } else {
-      renderAgentPane();
+    } else if (snap?.error) {
+      showError(snap.error);
     }
-  } catch {
-    renderAgentPane();
+  } catch (e) {
+    showError(e);
   } finally {
     agentPolling = false;
   }
@@ -133,7 +142,7 @@ async function pollAgentConfig(manualTrigger = false): Promise<void> {
 
 function startAgentPoll(): void {
   stopAgentPoll();
-  if (step === 2 && setupMode === "agent" && hubState !== "done") {
+  if (step === 2 && hubState !== "done") {
     agentPollTimer = setInterval(() => {
       void pollAgentConfig(false);
     }, 2000);
@@ -146,13 +155,9 @@ function setSetupMode(mode: SetupMode): void {
   byId("tab-manual").setAttribute("aria-selected", String(setupMode === "manual"));
   byId("pane-agent").hidden = setupMode !== "agent";
   byId("pane-manual").hidden = setupMode !== "manual";
-  byId("btn-connect").hidden = setupMode !== "manual";
-  if (setupMode === "agent") {
-    renderAgentPane();
-    startAgentPoll();
-  } else {
-    stopAgentPoll();
-  }
+  renderHubState();
+  if (hubState !== "done") void pollAgentConfig(false);
+  startAgentPoll();
 }
 
 function goTo(next: SetupStep): void {
@@ -171,7 +176,7 @@ function goTo(next: SetupStep): void {
     setSetupMode(setupMode);
   }
   if (step === 3) {
-    renderPins(selectedPins().length ? selectedPins() : (currentConfig.pinned?.length ? currentConfig.pinned : DEFAULT_PINNED));
+    renderPins(isPinsPicked ? selectedPins() : firstPins(currentConfig, snapshot));
   }
 
   const focusMap: Record<SetupStep, string> = {
@@ -189,7 +194,11 @@ function renderHubState(): void {
   byId("ob-conn-msg").textContent = text;
   box.title = hubState === "error" ? text : "";
 
+  byId("btn-get").hidden = hubError !== NO_OPENCODEX;
+  renderAgentPane();
+
   const connect = byId<HTMLButtonElement>("btn-connect");
+  connect.hidden = setupMode !== "manual" && hubState !== "done";
   connect.textContent = hubState === "done" ? t("onboarding.next") : t("onboarding.connectNext");
   connect.disabled = hubState === "busy" || closing;
   byId<HTMLButtonElement>("btn-skip").disabled = closing;
@@ -199,7 +208,13 @@ function renderHubState(): void {
 function setHubState(state: HubState, message?: () => string): void {
   hubState = state;
   hubMessage = message ?? null;
+  if (state !== "error") hubError = "";
   renderHubState();
+}
+
+function showError(error: unknown): void {
+  hubError = String(error);
+  setHubState("error", () => translateBackendError(error));
 }
 
 function setCfOpen(open: boolean): void {
@@ -207,11 +222,14 @@ function setCfOpen(open: boolean): void {
   byId("ob-cf-fields").hidden = !open;
 }
 
-function hudSlot(prov: ProviderDef): readonly [number, number] {
-  if (!snapshot || snapshot.error) return prov.sample;
+/** The number of usable accounts, what the one in use has used of its windows and the colour of both, as the menu bar shows them. */
+function hudSlot(prov: ProviderDef): readonly [number, number[], string] {
+  if (!snapshot || snapshot.error) return [prov.sample[0], [prov.sample[1]], prov.color];
   const accs = snapshot.providers?.[prov.id] ?? [];
   const active = accs.find((a) => a.active) ?? accs[0];
-  return [accs.filter((a) => a.usable).length, active?.usedPercent ?? 0];
+  const used = active ? accountWindows(active).map((w) => w.used) : [];
+  const out = active && quotaTone(active, Math.max(0, ...used)) === "off";
+  return [accs.filter((a) => a.usable).length, used.length ? used : [0], out ? "var(--quiet)" : prov.color];
 }
 
 function selectedPins(): ProviderId[] {
@@ -225,25 +243,30 @@ function renderHud(): void {
   const hud = byId("ob-hud");
   hud.innerHTML = "";
   for (const prov of resolveProviders(snapshot, selected).filter((p) => selected.includes(p.id))) {
-    const [count, pct] = hudSlot(prov);
+    const [count, shares, color] = hudSlot(prov);
 
     const num = document.createElement("span");
     num.className = "ob-hud-num";
-    num.style.color = prov.color;
+    num.style.color = color;
     num.textContent = count > 9 ? "9+" : String(count);
 
-    const fill = document.createElement("span");
-    fill.className = "ob-hud-fill";
-    fill.style.width = `${pct}%`;
-    fill.style.background = prov.color;
+    const bars = document.createElement("span");
+    bars.className = "ob-hud-bars";
+    for (const used of shares) {
+      const fill = document.createElement("span");
+      fill.className = "ob-hud-fill";
+      fill.style.width = `${used}%`;
+      fill.style.background = color;
 
-    const bar = document.createElement("span");
-    bar.className = "ob-hud-bar";
-    bar.appendChild(fill);
+      const bar = document.createElement("span");
+      bar.className = "ob-hud-bar";
+      bar.appendChild(fill);
+      bars.appendChild(bar);
+    }
 
     const slot = document.createElement("span");
     slot.className = "ob-hud-slot";
-    slot.append(num, bar);
+    slot.append(num, bars);
     hud.appendChild(slot);
   }
 }
@@ -269,6 +292,7 @@ function renderPins(pinned: readonly ProviderId[]): void {
     cb.value = prov.id;
     cb.checked = pinned.includes(prov.id);
     cb.onchange = () => {
+      isPinsPicked = true;
       if (!selectedPins().length) cb.checked = true;
       renderHud();
     };
@@ -295,7 +319,7 @@ function buildConfig(completed: boolean): AppConfig {
     hubBase: byId<HTMLInputElement>("ob-hub").value.trim() || DEFAULT_HUB,
     pinned: checked.length ? checked : [...DEFAULT_PINNED],
     refreshIntervalSec: currentConfig.refreshIntervalSec || 60,
-    language: (currentConfig.language as LanguagePref) || "auto",
+    language: pickedLanguage || currentConfig.language || "auto",
     onboardingCompleted: completed,
     readKey: byId<HTMLInputElement>("ob-read-key").value.trim(),
     cfAccessClientId: byId<HTMLInputElement>("ob-cf-id").value.trim(),
@@ -305,6 +329,7 @@ function buildConfig(completed: boolean): AppConfig {
 
 function invalidateConnection(): void {
   fieldsRevision += 1;
+  isTyped = true;
   if (advanceTimer !== null) {
     clearTimeout(advanceTimer);
     advanceTimer = null;
@@ -324,13 +349,16 @@ async function connectAndNext(): Promise<void> {
   setHubState("busy", () => t("settings.testing"));
   try {
     const snap = await updateConfig(nextCfg);
+    if (revision === fieldsRevision) isTyped = false;
     currentConfig = nextCfg;
     if (revision !== fieldsRevision) {
       setHubState("pending");
     } else if (snap && snap.error) {
-      const raw = snap.error;
-      setHubState("error", () => t("settings.errorPrefix", { err: translateBackendError(raw) }));
+      showError(snap.error);
     } else {
+      // A key that the Keychain took is no longer in the settings.
+      currentConfig = (await getState()).config ?? nextCfg;
+      byId<HTMLInputElement>("ob-read-key").value = currentConfig.readKey || "";
       snapshot = snap ?? null;
       const count = countAccounts(snap);
       setHubState("done", () => t("onboarding.connectedCount", { count }));
@@ -340,7 +368,7 @@ async function connectAndNext(): Promise<void> {
     }
   } catch (e) {
     if (revision !== fieldsRevision) setHubState("pending");
-    else setHubState("error", () => translateBackendError(e));
+    else showError(e);
   }
 }
 
@@ -352,7 +380,8 @@ async function saveAndClose(): Promise<void> {
   try {
     await updateConfig(nextCfg);
   } catch {
-    // Allow closing even if the final refresh fails.
+    // OpenCodex did not take the key. The rest is saved without it, and the window closes in any case.
+    await updateConfig({ ...nextCfg, readKey: currentConfig.readKey ?? "" }).catch(() => {});
   }
   try {
     await closeOnboarding();
@@ -367,14 +396,13 @@ async function applyLocale(pref: LanguagePref): Promise<void> {
   applyAriaI18n();
   renderLang();
   renderHubState();
-  renderAgentPane();
   renderClock();
 }
 
 document.querySelectorAll<HTMLButtonElement>(".ob-lang button").forEach((btn) => {
   btn.onclick = () => {
     const lang = (btn.dataset.lang as LocaleCode | undefined) ?? "en";
-    currentConfig.language = lang;
+    pickedLanguage = lang;
     void applyLocale(lang);
   };
 });
@@ -421,6 +449,9 @@ byId<HTMLButtonElement>("btn-start").onclick = () => {
 };
 
 byId<HTMLButtonElement>("btn-skip").onclick = () => goTo(3);
+byId<HTMLButtonElement>("btn-get").onclick = () => {
+  openExternalUrl(OPENCODEX_SITE).catch(() => {});
+};
 byId<HTMLButtonElement>("btn-connect").onclick = () => {
   void connectAndNext();
 };
@@ -473,10 +504,10 @@ async function init(): Promise<void> {
   byId<HTMLInputElement>("ob-cf-id").value = currentConfig.cfAccessClientId || "";
   byId<HTMLInputElement>("ob-cf-secret").value = currentConfig.cfAccessClientSecret || "";
   setCfOpen(Boolean(currentConfig.cfAccessClientId || currentConfig.cfAccessClientSecret));
-  renderPins(currentConfig.pinned?.length ? currentConfig.pinned : DEFAULT_PINNED);
+  renderPins(firstPins(currentConfig, snapshot));
 
   if (initError) {
-    setHubState("error", () => translateBackendError(initError));
+    showError(initError);
   } else if (snapshot) {
     const count = countAccounts(snapshot);
     setHubState("done", () => t("onboarding.connectedCount", { count }));

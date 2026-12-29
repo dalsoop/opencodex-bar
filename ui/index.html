@@ -34,7 +34,7 @@
       <main id="view-settings" class="settings-view hidden">
         <h1 class="settings-title" data-i18n="action.settings">Settings</h1>
         <div class="settings-card">
-          <div class="section-label" data-i18n="settings.hubServer">Hub / Proxy Server</div>
+          <div class="section-label" data-i18n="settings.hubServer">OpenCodex</div>
           <div class="preset-row">
             <button type="button" class="pill-btn" data-hub="http://127.0.0.1:10100" data-i18n="settings.localPreset">Local (127.0.0.1:10100)</button>
           </div>
@@ -47,7 +47,7 @@
         </div>
 
         <div class="settings-card">
-          <div class="section-label" data-i18n="settings.refreshAndAuth">Refresh &amp; Auth (blank for SOPS auto)</div>
+          <div class="section-label" data-i18n="settings.refreshAndAuth">Refresh &amp; Auth (blank: found by itself)</div>
           <div class="row-2">
             <select id="inp-interval" class="input">
               <option value="30" data-i18n="settings.interval.30">Every 30s</option>
@@ -62,7 +62,7 @@
             </select>
           </div>
           <div class="row-2">
-            <input id="inp-read-key" type="password" class="input" data-i18n-placeholder="settings.readKeyPlaceholder" placeholder="Hub Read Key (manual override)" />
+            <input id="inp-read-key" type="password" class="input" data-i18n-placeholder="settings.readKeyPlaceholder" placeholder="Key (only for OpenCodex on another computer)" />
             <div id="auth-source-badge" class="auth-chip" data-i18n="settings.authAuto">Auto</div>
           </div>
           <div class="row-2">

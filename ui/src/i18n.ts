@@ -70,10 +70,29 @@ export function t(key: string, vars?: Record<string, string | number>): string {
   return msg.replace(/(\S)\(으\)로/g, (_, last: string) => `${last}${/[036]/.test(last) ? "으로" : "로"}`);
 }
 
+/** Nothing listens on this computer, and opencodex was never here. */
+export const NO_OPENCODEX = "err:no_opencodex";
+
+const SETUP_ERRORS: Record<string, string> = {
+  "err:no_auth_key": "error.noAuthKey",
+  "err:key_refused": "error.keyRefused",
+  "err:key_not_kept": "error.keyNotKept",
+  "err:not_opencodex": "error.notOpencodex",
+  [NO_OPENCODEX]: "error.noOpencodex",
+  "err:connect:opencodex_off": "error.opencodexOff",
+};
+
+/** What the person can do about a connection that does not work, in one sentence; empty where only waiting helps. */
+export function setupError(error: string): string {
+  const key = SETUP_ERRORS[error];
+  return key ? t(key) : "";
+}
+
 export function translateBackendError(raw: unknown): string {
   if (!raw) return "";
   const s = String(raw);
-  if (s === "err:no_auth_key") return t("error.noAuthKey");
+  const plain = setupError(s);
+  if (plain) return plain;
   if (s.startsWith("err:json_parse:")) {
     return t("error.jsonParse", { detail: s.slice("err:json_parse:".length) });
   }
@@ -81,7 +100,7 @@ export function translateBackendError(raw: unknown): string {
     return t("error.http", { status: s.slice("err:http:".length) });
   }
   if (s.startsWith("err:connect:")) {
-    return t("error.connect", { detail: s.slice("err:connect:".length) });
+    return t("error.connect");
   }
   if (s.startsWith("err:client:")) {
     const [reason] = s.slice("err:client:".length).split(":");

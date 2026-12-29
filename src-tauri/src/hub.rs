@@ -1,4 +1,5 @@
 use crate::gap::Trouble;
+use crate::plain;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -437,6 +438,39 @@ mod sops_tests {
     }
 }
 
+/// Reads the accounts, from the Hub's reader where there is one and else from opencodex itself.
+pub async fn fetch_hub_snapshot(cfg: &AppConfig, cached_creds: Option<&ResolvedCreds>, force: bool) -> HubSnapshot {
+    let creds = cached_creds.cloned().or_else(|| resolve_creds(cfg));
+    let mut snap = match &creds {
+        Some(creds) if plain::is_plain(creds) => plain::read(cfg, creds, force).await,
+        _ => read_reader(cfg, creds.as_ref(), force).await,
+    };
+    // A Read Key is saved, and there is no reader here that knows it.
+    if snap.error.as_deref().is_some_and(|e| plain::NO_READER.contains(&e)) {
+        if let Some(own) = plain::creds(cfg) {
+            snap = plain::read(cfg, &own, force).await;
+        }
+    }
+    if let Some(error) = snap.error.take() {
+        snap.error = Some(plain::why(cfg, error).await);
+    }
+    snap
+}
+
+pub async fn switch_hub_account(cfg: &AppConfig, creds: &ResolvedCreds, provider: &str, id_suffix: &str) -> Result<(), String> {
+    if plain::is_plain(creds) {
+        return plain::switch(cfg, creds, provider, id_suffix).await;
+    }
+    let switched = switch_at_reader(cfg, creds, provider, id_suffix).await;
+    // The reader names its reason; without one it is not there.
+    match (&switched, plain::creds(cfg)) {
+        (Err(e), Some(own)) if ["err:switch_failed:401:", "err:switch_failed:404:"].contains(&e.as_str()) => {
+            plain::switch(cfg, &own, provider, id_suffix).await
+        }
+        _ => switched,
+    }
+}
+
 pub fn resolve_creds(cfg: &AppConfig) -> Option<ResolvedCreds> {
     if !cfg.read_key.trim().is_empty() {
         return Some(ResolvedCreds {
@@ -446,7 +480,7 @@ pub fn resolve_creds(cfg: &AppConfig) -> Option<ResolvedCreds> {
             source: "manual".to_string(),
         });
     }
-    try_sops_creds(cfg)
+    try_sops_creds(cfg).or_else(|| plain::creds(cfg))
 }
 
 pub fn own_id(provider: &str, id: &str) -> String {
@@ -464,7 +498,7 @@ fn short_is_five_hours(q: &mut AccountQuota) {
     }
 }
 
-fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>, now_ms: i64) -> HashMap<String, Vec<HubAccount>> {
+pub fn normalize_accounts(mut raw: HashMap<String, Vec<HubAccount>>, now_ms: i64) -> HashMap<String, Vec<HubAccount>> {
     for (provider, accs) in raw.iter_mut() {
         for (i, a) in accs.iter_mut().enumerate() {
             a.ordinal = i + 1;
@@ -583,7 +617,8 @@ async fn read_hub<T: serde::de::DeserializeOwned>(url: &str, creds: &ResolvedCre
     resp.json().await.map_err(|e| format!("err:json_parse:{}", e))
 }
 
-pub async fn fetch_hub_snapshot(
+/// The accounts as the Hub's own reader gives them.
+pub async fn read_reader(
     cfg: &AppConfig,
     cached_creds: Option<&ResolvedCreds>,
     force: bool,
@@ -632,7 +667,7 @@ async fn ask_hub(cfg: &AppConfig, creds: &ResolvedCreds, path: &str, body: serde
     Ok(body)
 }
 
-pub async fn switch_hub_account(
+async fn switch_at_reader(
     cfg: &AppConfig,
     creds: &ResolvedCreds,
     provider: &str,
@@ -747,7 +782,7 @@ pub async fn change_model_list(cfg: &AppConfig, creds: &ResolvedCreds, wish: &se
 const POOLS: [&str; 3] = ["Gem", "Cla", "Argon"];
 
 /// Codex gives its times in seconds.
-fn epoch_ms(at: i64) -> i64 {
+pub fn epoch_ms(at: i64) -> i64 {
     if at < 100_000_000_000 { at * 1000 } else { at }
 }
 
@@ -849,16 +884,49 @@ fn back_at(a: &HubAccount, now_ms: i64) -> Option<i64> {
 /// The states that end by themselves.
 const USED_UP: [Flag; 4] = [Flag::RateLimited, Flag::QuotaLimited, Flag::QuotaExhausted, Flag::QuotaFull];
 
-fn all_out(accs: &[HubAccount]) -> Option<Out> {
+pub fn all_out(accs: &[HubAccount]) -> Option<Out> {
     (!accs.is_empty() && !accs.iter().any(|a| a.usable)).then(|| Out {
         used_up: accs.iter().all(|a| USED_UP.contains(&a.flag)),
         back_at: accs.iter().filter_map(|a| a.back_at).min(),
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Window {
+    FiveHours,
+    Week,
+    Month,
+    Other,
+}
+
+/// The windows that stand for an account in the menu bar, 5 hours before the week, each with its share and its reset:
+/// those of the whole account, else of its first named pool, else the first other one. The window's `accountWindows`
+/// does the same.
+pub fn account_windows(q: &AccountQuota) -> Vec<(Window, f64, Option<i64>)> {
+    let measured = |windows: &[(Window, Option<f64>, Option<i64>)]| -> Vec<(Window, f64, Option<i64>)> {
+        windows.iter().filter_map(|(w, p, at)| Some((*w, (*p)?.clamp(0.0, 100.0), at.map(epoch_ms)))).collect()
+    };
+    let whole = measured(&[
+        (Window::FiveHours, q.five_hour_percent, q.five_hour_reset_at),
+        (Window::Week, q.weekly_percent, q.weekly_reset_at),
+        (Window::Month, q.monthly_percent, q.monthly_reset_at),
+    ]);
+    if !whole.is_empty() {
+        return whole;
+    }
+    let named = |pool: &&str| {
+        let mut windows: Vec<_> = pool_windows(q, pool).collect();
+        windows.sort_by_key(|w| w.label.as_deref() != Some(*pool));
+        measured(&windows.iter().map(|w| (if w.label.as_deref() == Some(*pool) { Window::FiveHours } else { Window::Week }, w.percent, w.reset_at)).collect::<Vec<_>>())
+    };
+    POOLS.iter().map(|pool| named(&pool)).find(|windows| !windows.is_empty()).unwrap_or_else(|| {
+        q.custom_windows.iter().filter(|w| w.percent.is_some()).take(1).flat_map(|w| measured(&[(Window::Other, w.percent, w.reset_at)])).collect()
+    })
+}
+
 /// The one share that stands for an account, chosen as in opencodex's header (`pickHeadline`):
 /// a full window of the whole account first, then weekly, monthly, 5-hour, then the first other window.
-fn headline(q: &AccountQuota) -> Option<f64> {
+pub fn headline(q: &AccountQuota) -> Option<f64> {
     let account = [q.weekly_percent, q.monthly_percent, q.five_hour_percent];
     let mut account = account.into_iter().flatten();
     let first = account.clone().next();
@@ -925,6 +993,20 @@ mod account_tests {
         assert_eq!(quota(serde_json::json!({"monthlyPercent": 7, "customWindows": [{"label": "API usage", "percent": 90}]})).used_percent, Some(7.0));
         assert_eq!(quota(serde_json::json!({"customWindows": [{"label": "Gem", "percent": 0}, {"label": "Cla", "percent": 100}]})).used_percent, Some(0.0));
         assert_eq!(quota(serde_json::Value::Null).used_percent, None);
+    }
+
+    #[test]
+    fn five_hours_stand_before_the_week_and_one_window_stands_alone() {
+        let shown = |json: serde_json::Value| account_windows(&quota(json).quota.unwrap()).into_iter().map(|(w, used, _)| (w, used)).collect::<Vec<_>>();
+        use Window::*;
+        assert_eq!(shown(serde_json::json!({"weeklyPercent": 31, "fiveHourPercent": 95})), [(FiveHours, 95.0), (Week, 31.0)]);
+        assert_eq!(shown(serde_json::json!({"weeklyPercent": 31})), [(Week, 31.0)]);
+        assert_eq!(shown(serde_json::json!({"weeklyPercent": 20, "shortPercent": 35})), [(FiveHours, 35.0), (Week, 20.0)]);
+        assert_eq!(shown(serde_json::json!({"monthlyPercent": 7, "customWindows": [{"label": "API usage", "percent": 90}]})), [(Month, 7.0)]);
+        let pools = serde_json::json!({"customWindows": [{"label": "Gem (Weekly)", "percent": 14}, {"label": "Gem", "percent": 6}, {"label": "Cla", "percent": 90}]});
+        assert_eq!(shown(pools), [(FiveHours, 6.0), (Week, 14.0)]);
+        assert_eq!(shown(serde_json::json!({"customWindows": [{"label": "API usage", "percent": 90}, {"label": "Other", "percent": 1}]})), [(Other, 90.0)]);
+        assert_eq!(shown(serde_json::json!({"resetCredits": 1})), []);
     }
 
     #[test]

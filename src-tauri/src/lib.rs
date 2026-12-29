@@ -7,6 +7,8 @@ mod gap;
 #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
 mod gujo;
 mod hub;
+mod keychain;
+mod plain;
 mod plan_dates;
 #[cfg(desktop)]
 mod profiles;
@@ -21,7 +23,7 @@ use hub::{
 #[cfg(desktop)]
 use clients::{Client, ClientState, Clients, Wish};
 #[cfg(desktop)]
-use hub::{Flag, Out};
+use hub::{account_windows, Flag, Out, Window};
 #[cfg(desktop)]
 use plan_dates::PlanDates;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -241,6 +243,10 @@ fn update_tray(_app: &AppHandle, _cfg: &AppConfig, _snap: Option<&HubSnapshot>) 
 #[cfg(desktop)]
 struct TrayWords {
     used: &'static str,
+    five_hours: &'static str,
+    week: &'static str,
+    month: &'static str,
+    until: &'static str,
     reauth: &'static str,
     refused: &'static str,
     used_up: &'static str,
@@ -269,6 +275,27 @@ fn out_sentence(name: &str, out: &Out, words: &TrayWords) -> String {
     }
 }
 
+/// What is used of each window, by name. Of a used-up account the window that holds it, and until when.
+#[cfg(desktop)]
+fn windows_sentence(windows: &[(Window, f64, Option<i64>)], back_at: Option<i64>, words: &TrayWords) -> String {
+    let share = |(window, used, _): &(Window, f64, Option<i64>)| {
+        let name = match window {
+            Window::FiveHours => words.five_hours,
+            Window::Week => words.week,
+            Window::Month => words.month,
+            Window::Other => "",
+        };
+        format!("{name}{}%", used.round())
+    };
+    let full = windows.iter().filter(|(_, used, _)| *used >= 100.0).max_by_key(|(_, _, at)| at.unwrap_or(i64::MAX));
+    match (full, back_at) {
+        (Some(full), Some(at)) => format!("{}, {}", words.used.replace("{}", &share(full)), words.until.replace("{}", &local_time(at))),
+        (Some(full), None) => words.used.replace("{}", &share(full)),
+        _ if windows.is_empty() => "–".to_string(),
+        _ => words.used.replace("{}", &windows.iter().map(share).collect::<Vec<_>>().join(" · ")),
+    }
+}
+
 #[cfg(desktop)]
 fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
     let mut slots = Vec::new();
@@ -276,11 +303,11 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
     let mut out_parts = Vec::new();
     let words = match resolve_lang(&cfg.language) {
         "ko" => TrayWords {
-            used: "{}% 사용", reauth: "다시 로그인 필요", refused: "요청 거부됨", used_up: "모두 사용함",
+            used: "{} 사용", five_hours: "5시간 ", week: "주간 ", month: "30일 ", until: "{} 초기화", reauth: "로그인 만료", refused: "요청 거부됨", used_up: "모두 사용함",
             none: "사용 가능한 계정 없음", first: "가장 빠른 초기화 {}", out: "사용 불가",
         },
         _ => TrayWords {
-            used: "{}% used", reauth: "Sign-in needed", refused: "Requests refused", used_up: "all used up",
+            used: "{} used", five_hours: "5h ", week: "Week ", month: "30d ", until: "resets {}", reauth: "Sign-in expired", refused: "Requests refused", used_up: "all used up",
             none: "no usable account", first: "first reset {}", out: "out",
         },
     };
@@ -288,15 +315,14 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
         let accs = snap.and_then(|s| s.providers.get(pid)).map(|v| v.as_slice()).unwrap_or(&[]);
         let usable = accs.iter().filter(|a| a.usable).count();
         let active = accs.iter().find(|a| a.active).or_else(|| accs.first());
-        let used = active.and_then(|a| a.used_percent);
+        let windows = active.and_then(|a| a.quota.as_ref()).map(account_windows).unwrap_or_default();
         let blocked = active.map(|a| a.flag).filter(|f| matches!(f, Flag::Reauth | Flag::Refused));
         let out = snap.and_then(|s| s.out.get(pid));
         if snap.is_some() {
-            let share = match used {
-                _ if blocked == Some(Flag::Reauth) => words.reauth.to_string(),
-                _ if blocked.is_some() => words.refused.to_string(),
-                Some(p) => words.used.replace("{}", &p.round().to_string()),
-                None => "–".to_string(),
+            let share = match blocked {
+                Some(Flag::Reauth) => words.reauth.to_string(),
+                Some(_) => words.refused.to_string(),
+                None => windows_sentence(&windows, active.and_then(|a| a.back_at), &words),
             };
             let name = provider_display_name(pid);
             tip_parts.push(match out {
@@ -307,7 +333,7 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
                 out_parts.push(format!("{} {}", name, out.back_at.map_or(words.out.to_string(), local_time)));
             }
         }
-        slots.push(BarSlot { used_percent: used, needs_reauth: blocked == Some(Flag::Reauth), usable_count: usable, brand_rgb: brand_rgb(pid) });
+        slots.push(BarSlot { shares: windows.iter().map(|(_, used, _)| *used).collect(), usable: active.is_none_or(|a| a.usable), needs_reauth: blocked == Some(Flag::Reauth), usable_count: usable, brand_rgb: brand_rgb(pid) });
     }
     let stale = snap.is_none_or(|s| s.trouble.is_some() || (s.error.is_some() && s.providers.is_empty()));
     let img = render_tray_image(&slots, stale);
@@ -364,7 +390,6 @@ async fn reload_config_and_refresh(
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     let cfg = load_config();
-    let creds = resolve_creds(&cfg);
     {
         let mut guard = state.lock().await;
         if guard.config.hub_base != cfg.hub_base {
@@ -372,7 +397,7 @@ async fn reload_config_and_refresh(
         }
         guard.outdate_running();
         guard.config = cfg.clone();
-        guard.creds = creds.clone();
+        guard.creds = resolve_creds(&cfg);
     }
     #[cfg(desktop)]
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
@@ -380,11 +405,7 @@ async fn reload_config_and_refresh(
             let _ = tray.set_menu(Some(menu));
         }
     }
-    let snap = if creds.is_some() {
-        Some(refresh_inner(&app, &state, false, Duration::ZERO).await)
-    } else {
-        None
-    };
+    let snap = refresh_inner(&app, &state, false, Duration::ZERO).await;
     let exe_path = std::env::current_exe()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|_| "opencodex-bar".to_string());
@@ -520,6 +541,7 @@ async fn update_config(
     state: State<'_, AppState>,
     mut config: AppConfig,
 ) -> Result<HubSnapshot, String> {
+    plain::settle_key(&mut config, true).await?;
     save_from_window(&mut config)?;
     {
         let mut guard = state.lock().await;
@@ -970,7 +992,8 @@ pub fn run() {
                     .pinned
                     .iter()
                     .map(|p| BarSlot {
-                        used_percent: None,
+                        shares: Vec::new(),
+                        usable: true,
                         needs_reauth: false,
                         usable_count: 0,
                         brand_rgb: brand_rgb(p),
@@ -1030,8 +1053,8 @@ pub fn run() {
                     })
                     .build(app)?;
 
-                // First-run onboarding: if not yet completed and no credentials exist, open dedicated native onboarding window.
-                if !cfg.onboarding_completed && resolve_creds(&cfg).is_none() {
+                // First-run onboarding: if not yet completed and nobody set the credentials, open dedicated native onboarding window.
+                if !cfg.onboarding_completed && !resolve_creds(&cfg).is_some_and(|creds| !plain::is_plain(&creds)) {
                     if let Some(win) = app.get_webview_window("onboarding") {
                         let _ = win.center();
                         let _ = win.show();

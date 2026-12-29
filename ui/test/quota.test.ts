@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
-import { ago, countdown, quotaPools, quotaTone, resetText, resolveProviders } from "../src/providers";
+import { accountWindows, ago, countdown, firstPins, quotaPools, quotaTone, resetText, resolveProviders } from "../src/providers";
+import type { HubAccount } from "../src/types";
 import { useKorean } from "./locale";
 
 const now = new Date(2026, 11, 28, 12, 0).getTime();
@@ -30,9 +31,26 @@ test("windows are grouped and named as in opencodex, each with the share that is
   expect(shown({ monthlyPercent: 5, customWindows: [window("API usage", 35)] })).toEqual([["", "API 사용량 35", "30일 한도 5"]]);
 });
 
-test("the windows of a Codex account have the names of its own page in opencodex", () => {
-  const rows = quotaPools({ fiveHourPercent: 3, weeklyPercent: 21 }, "openai").map((p) => [p.name, ...p.rows.map((r) => r.label)]);
-  expect(rows).toEqual([["", "5시간 한도", "주간 한도"]]);
+test("an account's line has 5 hours before the week, each by name, and one window alone", () => {
+  const shown = (quota: Parameters<typeof quotaPools>[0]) => accountWindows({ flag: "ok", usable: true, quota }).map((w) => `${w.label} ${w.used}`);
+  expect(shown({ weeklyPercent: 31, fiveHourPercent: 95 })).toEqual(["5시간 95", "주간 31"]);
+  expect(shown({ weeklyPercent: 64 })).toEqual(["주간 64"]);
+  expect(shown({ monthlyPercent: 83, customWindows: [{ label: "API usage", percent: 90 }] })).toEqual(["30일 83"]);
+  // Of an account with named pools the first one stands for it.
+  const pools = ["Gem (Weekly)", "Cla", "Gem"].map((label, i) => ({ label, percent: i }));
+  expect(shown({ customWindows: pools })).toEqual(["5시간 2", "주간 0"]);
+  expect(shown({ customWindows: [{ label: "API usage", percent: 90 }, { label: "First-party models", percent: 1 }] })).toEqual(["API 사용량 90"]);
+  expect([shown(null), shown({ resetCredits: 1 })]).toEqual([[], []]);
+});
+
+test("the setup proposes providers that have accounts, and keeps what was chosen before", () => {
+  const account = { flag: "ok", usable: true } as const;
+  const providers = { "google-antigravity": [], xai: [account], openai: [account, account], anthropic: [account], cursor: [account] };
+  const pinned = ["google-antigravity", "xai"];
+  expect(firstPins({ pinned, onboardingCompleted: false }, { providers })).toEqual(["anthropic", "cursor", "openai"]);
+  expect(firstPins({ pinned, onboardingCompleted: true }, { providers })).toEqual(pinned);
+  expect(firstPins({ pinned, onboardingCompleted: false }, null)).toEqual(pinned);
+  expect(firstPins({}, { providers: { xai: [] } })).toEqual(["google-antigravity", "xai"]);
 });
 
 test("a reset is a time left in the account table, and outside it a date unless it is near", () => {
@@ -48,8 +66,12 @@ test("a quota that nobody measured has no rows", () => {
   expect(quotaPools({ resetCredits: 1, updatedAt: now })).toEqual([]);
 });
 
-test("a meter keeps the provider's colour until all is used", () => {
-  expect([0, 80, 99.4, 99.5, 100].map(quotaTone)).toEqual(["brand", "brand", "brand", "off", "off"]);
+test("a meter keeps the provider's colour until all is used, and an account that cannot go on is grey in all its windows", () => {
+  const account = (more: Partial<HubAccount>) => ({ usable: true, flag: "ok", ...more }) as HubAccount;
+  expect([0, 95, 99.4, 99.5, 100].map((used) => quotaTone(account({}), used))).toEqual(["brand", "brand", "brand", "off", "off"]);
+  for (const flag of ["quotaExhausted", "quotaFull", "rateLimited", "quotaLimited", "paused", "refused", "verify", "reauth"] as const) {
+    expect([8, 100].map((used) => quotaTone(account({ usable: false, flag }), used))).toEqual(["off", "off"]);
+  }
 });
 
 test("the time to a reset has two units, also from Codex's seconds, and none once it has passed", () => {

@@ -1,5 +1,5 @@
 import { getLocale, t } from "./i18n";
-import type { AccountQuota, HubAccount, HubSnapshot, ProviderDef, ProviderId } from "./types";
+import type { AccountQuota, AppConfig, HubAccount, HubSnapshot, ProviderDef, ProviderId } from "./types";
 
 export const DEFAULT_HUB = "http://127.0.0.1:10100";
 export const DEFAULT_PINNED: readonly ProviderId[] = ["google-antigravity", "xai"];
@@ -86,6 +86,13 @@ export function resolveProviders(
   return snapKeys.sort().map(getProviderDef);
 }
 
+/** What the setup proposes for the menu bar: what was chosen before, and the first time the first three providers with accounts. */
+export function firstPins(config: Partial<AppConfig>, snapshot?: HubSnapshot | null): readonly ProviderId[] {
+  const filled = resolveProviders(snapshot).map((p) => p.id).filter((id) => snapshot?.providers?.[id]?.length);
+  if (!config.onboardingCompleted && filled.length) return filled.slice(0, 3);
+  return config.pinned?.length ? config.pinned : DEFAULT_PINNED;
+}
+
 /** opencodex's names for upstream tiers (`PLAN_NAMES` in its account-quota-table.ts), and one that it shows raw. */
 const PLAN_NAMES: Readonly<Record<string, string>> = {
   "g1-pro-tier": "Pro",
@@ -168,9 +175,10 @@ export function ago(time: number): string {
   return t("time.daysAgo", { n: Math.floor(minutes / 1440) });
 }
 
-/** The colour of a meter: the provider's own, grey once all is used or for a paused account, red for a lost sign-in. */
-export type Tone = "brand" | "bad" | "off";
-export const quotaTone = (used: number): Tone => (Math.round(used) >= 100 ? "off" : "brand");
+/** The colour of a meter, decided here alone: the provider's own while there is something left, grey for what is used up. */
+export type Tone = "brand" | "off";
+/** An account that cannot go on, whatever holds it, is grey in all its windows. */
+export const quotaTone = (account: HubAccount, used: number): Tone => (account.usable && Math.round(used) < 100 ? "brand" : "off");
 
 export interface QuotaRow {
   label: string;
@@ -194,17 +202,20 @@ const POOLS: Readonly<Record<string, string>> = {
 const OTHER_WINDOWS: Readonly<Record<string, string>> = {
   "First-party models": "quota.cursorFirstParty",
   "API usage": "quota.cursorApiUsage",
-  "5h": "quota.fiveHourLimit",
+  "5h": "acctTable.fiveHour",
 };
 
-/**
- * The quota windows as opencodex groups them: a named pool or the subscription, then windows of their own without a
- * name. Codex accounts are not in its account table: all their windows are of the second kind.
- */
-export function quotaPools(quota?: AccountQuota | null, provider?: ProviderId): QuotaPool[] {
+const row = (label: string, used?: number | null, resetAt?: number | null): QuotaRow[] =>
+  used == null ? [] : [{ label, used, resetAt }];
+
+const fiveHoursAndWeek = (quota: AccountQuota): QuotaRow[] => [
+  ...row(t("acctTable.fiveHour"), quota.fiveHourPercent, quota.fiveHourResetAt),
+  ...row(t("acctTable.weekly"), quota.weeklyPercent, quota.weeklyResetAt),
+];
+
+/** The quota windows as opencodex groups them: a named pool or the subscription, then windows of their own without a name. */
+export function quotaPools(quota?: AccountQuota | null): QuotaPool[] {
   if (!quota) return [];
-  const row = (label: string, used?: number | null, resetAt?: number | null): QuotaRow[] =>
-    used == null ? [] : [{ label, used, resetAt }];
   const custom = quota.customWindows ?? [];
   const find = (label: string) => custom.find((w) => w.label === label);
   const named = Object.entries(POOLS).map(([label, name]) => {
@@ -218,18 +229,12 @@ export function quotaPools(quota?: AccountQuota | null, provider?: ProviderId): 
       ],
     };
   });
-  const codex = provider === "openai";
-  const plan = [
-    ...row(t(codex ? "quota.fiveHourLimit" : "acctTable.fiveHour"), quota.fiveHourPercent, quota.fiveHourResetAt),
-    ...row(t(codex ? "quota.weeklyLimit" : "acctTable.weekly"), quota.weeklyPercent, quota.weeklyResetAt),
-  ];
   // A measured 5-hour window supersedes the one that opencodex only displays.
   const displayed = (quota.displayWindows ?? []).filter((w) => w.label !== "5h" || quota.fiveHourPercent == null);
-  const subscription = { name: t("acctTable.pool.subscription"), rows: codex ? [] : plan };
+  const subscription = { name: t("acctTable.pool.subscription"), rows: fiveHoursAndWeek(quota) };
   const others = {
     name: "",
     rows: [
-      ...(codex ? plan : []),
       ...custom
         .filter((w) => !((w.label ?? "").replace(/ \(Weekly\)$/, "") in POOLS))
         .concat(displayed)
@@ -241,13 +246,26 @@ export function quotaPools(quota?: AccountQuota | null, provider?: ProviderId): 
   return [...named, subscription, others].filter((pool) => pool.rows.length > 0);
 }
 
-/** The window that stands for the account: the one whose share the core chose as opencodex's header does. */
-export function headline(account: HubAccount, provider: ProviderId): QuotaRow | undefined {
-  const rows = quotaPools(account.quota, provider).flatMap((pool) =>
-    pool.rows.map((row) => (pool.named ? { ...row, label: `${pool.name} ${row.label}` } : row))
-  );
-  return rows.find((row) => Math.min(100, Math.max(0, row.used)) === account.usedPercent);
+/**
+ * The windows that stand for an account wherever it has one line, 5 hours before the week: those of the whole account,
+ * else of its first named pool, else the first other one. The core does the same for the menu bar (`account_windows`).
+ */
+export function accountWindows({ quota }: HubAccount): QuotaRow[] {
+  if (!quota) return [];
+  const whole = [...fiveHoursAndWeek(quota), ...row(t("window.month"), quota.monthlyPercent, quota.monthlyResetAt)];
+  const [first] = quotaPools(quota);
+  return whole.length || !first ? whole : first.named ? first.rows : first.rows.slice(0, 1);
 }
+
+/** Of several full windows the one that ends last: until then the account waits. */
+export function fullWindow(windows: readonly QuotaRow[]): QuotaRow | undefined {
+  const end = ({ resetAt }: QuotaRow): number => (resetAt ? toMs(resetAt) : Infinity);
+  const full = windows.filter((w) => w.used >= 100 && (!w.resetAt || countdown(w.resetAt)));
+  return full.sort((a, b) => end(b) - end(a))[0];
+}
+
+/** How far an account is used: the share of its fuller window. */
+export const mostUsed = (account: HubAccount): number => Math.max(0, ...accountWindows(account).map((w) => w.used));
 
 /** As opencodex names an account, with a number for one that has no name. */
 export function displayName(account: HubAccount): string {

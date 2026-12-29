@@ -45,3 +45,9 @@ test("a ticket that has run out is not shown as one to use", () => {
   const items = [{ name: "Old", left: 1, endsAt: new Date(2026, 11, 22).getTime() }];
   expect(lines({ tickets: { state: "read", items } })).toEqual(["쿠폰 없음"]);
 });
+
+test("an opencodex that is not asked for tickets shows only the number it tells", () => {
+  const plain = { tickets: { state: "notAsked" } } as const;
+  expect(lines(plain)).toEqual([]);
+  expect(lines({ ...plain, quota: { resetCredits: 2 } }, "openai")).toEqual(["리셋 2개"]);
+});

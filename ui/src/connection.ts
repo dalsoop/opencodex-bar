@@ -1,5 +1,5 @@
 import { t } from "./i18n";
-import { displayName, getProviderDef } from "./providers";
+import { displayName, getProviderDef, mostUsed } from "./providers";
 import { accountState, can, canSwitchTo, outLine } from "./state";
 import type {
   Answered,
@@ -84,7 +84,7 @@ export interface Block {
 }
 
 const leastUsed = (accounts: HubAccount[]): HubAccount | undefined =>
-  accounts.filter((a) => a.usable && canSwitchTo(a, true)).sort((a, b) => (a.usedPercent ?? 0) - (b.usedPercent ?? 0))[0];
+  accounts.filter((a) => a.usable && canSwitchTo(a, true)).sort((a, b) => mostUsed(a) - mostUsed(b))[0];
 
 export function blocked(state: ClientState, snap: Snap): Block | null {
   if (state.trouble || state.route !== "opencodex" || !snap) return null;

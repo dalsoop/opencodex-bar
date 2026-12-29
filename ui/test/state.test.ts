@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { translateBackendError } from "../src/i18n";
-import { headline, planOf, quotaPools } from "../src/providers";
+import { accountWindows, planOf, quotaPools } from "../src/providers";
 import { accountState, can, canSwitchTo, figure, gapLine, isOldReading, isUnread, providerNotice, readingNote, refreshResult, rowFigure } from "../src/state";
 import type { AccountFlag, HubAccount, HubSnapshot } from "../src/types";
 import recorded from "./hub-accounts.json";
@@ -81,15 +81,15 @@ test("the window does with an account what the Hub's reader names, and nothing w
 });
 
 test("only a block that a reading contradicts asks whether it was paid", () => {
-  const said = (flag: AccountFlag) => rowFigure(account(flag, { blockEnded: true, backAt: at(17) }), "anthropic").said;
-  expect((["rateLimited", "quotaLimited", "refused", "reauth", "paused"] as const).map(said)).toEqual(["결제했으면", "결제했으면", "요청 거부됨", "다시 로그인 필요", "일시 중지"]);
+  const said = (flag: AccountFlag) => rowFigure(account(flag, { blockEnded: true, backAt: at(17) })).word;
+  expect((["rateLimited", "quotaLimited", "refused", "reauth", "paused"] as const).map(said)).toEqual(["결제했으면", "결제했으면", "요청 거부됨", "로그인 만료", "일시 중지"]);
   // Simply used up: the figure and the time left stay, whatever the Hub's reader says.
   const full = { usedPercent: 100, backAt: at(16), quota: { fiveHourPercent: 100, fiveHourResetAt: at(16), weeklyPercent: 40 } };
   for (const blockEnded of [undefined, false, true]) {
-    expect(rowFigure(account("quotaExhausted", { ...full, blockEnded }), "anthropic")).toEqual({ said: "100% 사용", share: true, resetAt: at(16) });
+    expect(rowFigure(account("quotaExhausted", { ...full, blockEnded })).windows[0]).toMatchObject({ said: "100% 사용", resetAt: at(16), aside: false });
   }
-  expect(rowFigure(account("rateLimited", { backAt: at(15) }), "anthropic")).toEqual({ said: "요청 제한", share: false, resetAt: at(15) });
-  expect(rowFigure(account("ok", { blockEnded: true, usedPercent: 20, quota: { weeklyPercent: 20 } }), "anthropic").said).toBe("20% 사용");
+  expect(rowFigure(account("rateLimited", { backAt: at(15) }))).toEqual({ windows: [], word: "요청 제한", resetAt: at(15) });
+  expect(rowFigure(account("ok", { blockEnded: true, quota: { weeklyPercent: 20 } })).windows.map((w) => w.said)).toEqual(["20% 사용"]);
 });
 
 test("numbers of an earlier time say so, why no new ones came, and from when they are", () => {
@@ -120,31 +120,42 @@ test("a refresh says of an account that was used up whether it can go on again, 
   expect(refreshResult({}, before.slice(1), before.slice(1), now)).toBe("아직 소진 상태 · 19:00 초기화");
 });
 
-test("the line of an account has one figure: what is used, when it returns, or what is wrong", () => {
-  const quota = { fiveHourPercent: 12, weeklyPercent: 71.4 };
-  expect(figure(account("ok", { quota, usedPercent: 71.4 }), "anthropic")).toBe("71% 사용");
-  expect(figure(account("quotaExhausted", { quota, usedPercent: 100, backAt: at(17, 10) }), "anthropic")).toBe("17:10 초기화");
-  expect(figure(account("quotaExhausted", { backAt: at(20, 0, 30) }), "anthropic")).toBe("12월 30일 20:00 초기화");
-  expect((["rateLimited", "refused", "reauth", "paused", "stale"] as const).map((flag) => figure(account(flag), "anthropic"))).toEqual(["요청 제한", "요청 거부됨", "다시 로그인 필요", "일시 중지", "할당량 미확인"]);
+/** The states of an account with 5 hours and a week: neither is full, the one, the other, both. */
+const pair = (fiveHourPercent: number, weeklyPercent: number) => ({ fiveHourPercent, fiveHourResetAt: at(16), weeklyPercent, weeklyResetAt: at(17, 0, 31) });
+
+test("in words an account names what is used of each window, which one is full until when, or what is wrong", () => {
+  expect(figure(account("ok", { quota: pair(95, 31.4) }))).toBe("5시간 95% · 주간 31% 사용");
+  expect(figure(account("ok", { quota: { weeklyPercent: 64 } }))).toBe("주간 64% 사용");
+  expect(figure(account("quotaExhausted", { quota: pair(100, 31), backAt: at(16) }))).toBe("5시간 100% 사용 · 16:00 초기화");
+  expect(figure(account("quotaExhausted", { quota: pair(8, 100), backAt: at(17, 0, 31) }))).toBe("주간 100% 사용 · 12월 31일 17:00 초기화");
+  expect(figure(account("quotaExhausted", { quota: pair(100, 100), backAt: at(17, 0, 31) }))).toBe("주간 100% 사용 · 12월 31일 17:00 초기화");
+  expect((["rateLimited", "refused", "reauth", "paused", "stale"] as const).map((flag) => figure(account(flag)))).toEqual(["요청 제한", "요청 거부됨", "로그인 만료", "일시 중지", "할당량 미확인"]);
 });
 
-test("an account's line counts down to the reset of the share it shows, and to its return once used up", () => {
-  const quota = { fiveHourPercent: 12, fiveHourResetAt: at(16), weeklyPercent: 71.4, weeklyResetAt: at(17, 0, 31) };
-  const line = (flag: AccountFlag, more: Partial<HubAccount>) => rowFigure(account(flag, more), "anthropic");
-  expect(line("ok", { quota, usedPercent: 71.4 })).toEqual({ said: "71% 사용", share: true, resetAt: at(17, 0, 31) });
-  const full = { ...quota, fiveHourPercent: 100 };
-  expect(line("quotaExhausted", { quota: full, usedPercent: 100, backAt: at(16) })).toEqual({ said: "100% 사용", share: true, resetAt: at(16) });
-  expect(line("rateLimited", { quota, usedPercent: 71.4, backAt: at(15) })).toEqual({ said: "요청 제한", share: false, resetAt: at(15) });
-  expect(line("paused", { quota, usedPercent: 71.4 })).toEqual({ said: "일시 중지", share: false, resetAt: undefined });
+test("an account's line shows both windows by name, and lets the one step back that does not hold it", () => {
+  const line = (flag: AccountFlag, more: Partial<HubAccount>) => rowFigure(account(flag, more));
+  const shown = (flag: AccountFlag, more: Partial<HubAccount>) => line(flag, more).windows.map((w) => [w.label, w.said, w.resetAt, w.aside ? "aside" : ""]);
+  expect(shown("ok", { quota: pair(95, 31.4) })).toEqual([["5시간", "95% 사용", at(16), ""], ["주간", "31% 사용", at(17, 0, 31), ""]]);
+  expect(shown("ok", { quota: { weeklyPercent: 64, weeklyResetAt: at(18) } })).toEqual([["주간", "64% 사용", at(18), ""]]);
+  // The Hub may hold the account a little longer than its window: the line counts to the later time.
+  expect(shown("quotaExhausted", { quota: pair(100, 31), backAt: at(16, 5) })).toEqual([["5시간", "100% 사용", at(16, 5), ""], ["주간", "31% 사용", at(17, 0, 31), "aside"]]);
+  expect(shown("quotaExhausted", { quota: pair(8, 100), backAt: at(17, 0, 31) })).toEqual([["5시간", "8% 사용", at(16), "aside"], ["주간", "100% 사용", at(17, 0, 31), ""]]);
+  // Both full: the one that ends last holds it.
+  expect(shown("quotaExhausted", { quota: pair(100, 100), backAt: at(17, 0, 31) }).map(([label, , , aside]) => [label, aside])).toEqual([["5시간", "aside"], ["주간", ""]]);
+  expect(shown("quotaFull", { quota: { fiveHourPercent: 100, weeklyPercent: 31 } })).toEqual([["5시간", "100% 사용", undefined, ""], ["주간", "31% 사용", undefined, "aside"]]);
+  expect(line("rateLimited", { quota: pair(12, 71), backAt: at(15) })).toEqual({ windows: [], word: "요청 제한", resetAt: at(15) });
+  expect((["paused", "reauth", "refused"] as const).map((flag) => line(flag, { quota: pair(100, 71) }).word)).toEqual(["일시 중지", "로그인 만료", "요청 거부됨"]);
+  expect(line("stale", {}).word).toBe("할당량 미확인");
 });
 
 test("one line says that a provider is all used up, or that its last account nears the limit", () => {
   const line = (snapshot: HubSnapshot, accounts: HubAccount[] = []) => providerNotice(claude, snapshot, accounts);
   expect(line({ out: { anthropic: { usedUp: true, backAt: at(17, 20) } } })).toBe("Claude 모두 사용함 · 가장 빠른 초기화 17:20");
   expect(line({ out: { anthropic: { usedUp: false } } })).toBe("사용할 수 있는 Claude 계정 없음");
-  const left = (used: number) => [account("paused"), account("ok", { usedPercent: used })];
-  expect(line({}, left(79.6))).toBe("마지막 남은 Claude 계정이 80% 사용 중");
-  expect([line({}, left(79)), line({}, [account("ok", { usedPercent: 99 })])]).toEqual(["", ""]);
+  const left = (five: number, week: number) => [account("paused"), account("ok", { quota: pair(five, week) })];
+  expect(line({}, left(12, 79.6))).toBe("마지막 남은 Claude 계정이 주간 80% 사용 중");
+  expect(line({}, left(95, 31))).toBe("마지막 남은 Claude 계정이 5시간 95% 사용 중");
+  expect([line({}, left(79, 12)), line({}, [account("ok", { quota: pair(99, 99) })])]).toEqual(["", ""]);
 });
 
 test("a plan is shown by its name, with a mark while it may have changed, and never as an identifier", () => {
@@ -172,16 +183,24 @@ test("a gap says since when the accounts are missing, and that opencodex is off 
   expect([null, gap(null, []), gap("late", []), gap(null)].map(isUnread)).toEqual([true, true, false, false]);
 });
 
+test("a connection that a person can repair says how, without a code or an address of the request", () => {
+  const codes = ["no_auth_key", "key_refused", "key_not_kept", "not_opencodex", "no_opencodex", "connect:opencodex_off", "connect:error sending request for url (http://127.0.0.1:9/x)"];
+  const said = codes.map((code) => translateBackendError(`err:${code}`));
+  expect(new Set(said).size).toBe(codes.length);
+  for (const sentence of said) expect(sentence).not.toMatch(/err[:.]|error|127\.0\.0\.1:9/);
+  expect(translateBackendError("err:no_opencodex")).toBe("이 컴퓨터에 OpenCodex가 없습니다. opencodex.me에서 받아 켜면 저절로 연결됩니다.");
+});
+
 test("every window that opencodex reports has a row", () => {
   // The document of the Hub's reader for recorded answers of opencodex with invented accounts.
   const providers = recorded.providers as unknown as Record<string, HubAccount[]>;
-  for (const [provider, accounts] of Object.entries(providers)) {
+  for (const accounts of Object.values(providers)) {
     for (const { quota } of accounts) {
       const measured = [quota?.fiveHourPercent, quota?.weeklyPercent, quota?.monthlyPercent, ...[...(quota?.customWindows ?? []), ...(quota?.displayWindows ?? [])].map((w) => w.percent)];
-      const shown = quotaPools(quota, provider).flatMap((pool) => pool.rows.map((row) => row.used));
+      const shown = quotaPools(quota).flatMap((pool) => pool.rows.map((row) => row.used));
       expect(shown.sort()).toEqual(measured.filter((used) => used != null).sort() as number[]);
     }
   }
   const [first] = providers.anthropic;
-  expect(headline({ ...first, usedPercent: 100 }, "anthropic")?.label).toBe("5시간");
+  expect(accountWindows(first).map((w) => w.label)).toEqual(["5시간", "주간"]);
 });

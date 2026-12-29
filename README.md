@@ -28,9 +28,9 @@
 
 ## Four tabs
 
-- **Accounts**: one line per account, in the order in which OpenCodex uses them: the one in use, the next ones, then those that come back later, the paused ones last. Each line says how much is used and how long until that resets. Point at a line, or go to it with the keyboard, for every quota, its reset and the reason of a block. Click it to enter the day on which you paid for the subscription, from which the next payment is worked out month after month, or the day on which a cancelled one ends, and to open the provider's page of that subscription in a browser profile of its own for that account. The day is kept on this computer only.
+- **Accounts**: one line per account, in the order in which OpenCodex uses them: the one in use, the next ones, then those that come back later, the paused ones last. Each line says how much is used of the 5 hours and of the week, and how long until each of them resets. Point at a line, or go to it with the keyboard, for every quota, its reset and the reason of a block. Click it to enter the day on which you paid for the subscription, from which the next payment is worked out month after month, or the day on which a cancelled one ends, and to open the provider's page of that subscription in a browser profile of its own for that account. The day is kept on this computer only.
 
-  An account that lost its sign-in says **Sign-in needed**, with the button **Sign in again** beside it. The provider's page opens in the browser profile of that account. Claude's page shows a code to paste into the line under the account; for the others you approve on the page, and a code to type there is already on your clipboard. The line turns normal by itself once it is done, and signing in to another account by mistake changes nothing. **+ Add account** works the same way. The kept detail of a line also pauses and resumes the account and says whether OpenCodex takes it first, as it comes or later. Removing an account stays on OpenCodex's own page.
+  An account that lost its sign-in says **Sign-in expired**, with the button **Sign in again** beside it. The provider's page opens in the browser profile of that account. Claude's page shows a code to paste into the line under the account; for the others you approve on the page, and a code to type there is already on your clipboard. The line turns normal by itself once it is done, and signing in to another account by mistake changes nothing. **+ Add account** works the same way. The kept detail of a line also pauses and resumes the account and says whether OpenCodex takes it first, as it comes or later. Removing an account stays on OpenCodex's own page.
 - **Programs**: whether Claude Code and Codex on this computer go through OpenCodex or straight to their own provider, and which model and account answered last. When an account is refused, all accounts are used up or OpenCodex is down, the tab says so. Every change asks first and can be undone.
 - **Models**: every model of OpenCodex under its provider, each with OpenCodex's own switch. A model that is off leaves the lists that programs pick from, on every computer; a program that asks for it by name still gets its answer. Each provider has **All on** and **All off** for the models shown, and **Undo** brings back exactly the former set. Models that somebody asked for lately, or that a setting of OpenCodex names, are marked. A click on a model lets it answer instead: for new sessions on this computer, or for Claude on every computer.
 - **Coupons**: the usage resets of all accounts, the one that expires first at the top, and below them the next payment or the end of your subscriptions, the soonest first.
@@ -55,12 +55,21 @@ Switching a program changes only the few keys of its own settings file that deci
 
 ## Before you start
 
-- You need a running OpenCodex, its address, and its **Read Key**.
-- A stock OpenCodex is not enough. What it needs in addition is under [Hub API](#for-developers).
+You need [OpenCodex](https://opencodex.me) with your accounts signed in. Get its [app for macOS, Windows or Linux](https://github.com/lidge-jun/opencodex/releases/latest), or in a terminal:
+
+```bash
+npm install -g --allow-scripts=bun @bitkyc08/opencodex
+ocx start
+```
+
+- **OpenCodex on the same computer:** there is nothing to enter. The app reads the key that OpenCodex makes for the programs of its computer, `~/.opencodex/admin-api-token`, whenever it needs it. It keeps no copy, and macOS asks for no permission.
+- **OpenCodex on another computer:** you need its address and the content of that file from there. This key opens all settings of that OpenCodex, so the app keeps it only in the Keychain of your Mac, never in a file.
+
+The usage of a Google Antigravity account shows only while that account is in use. OpenCodex does not ask for the others, because Google may block an account for it.
 
 ## Install
 
-Download from the [latest release](https://github.com/dalsoop/opencodex-bar/releases/latest).
+On macOS the app comes from Gujo, which also updates it. [0.2.8](https://github.com/dalsoop/opencodex-bar/releases/tag/v0.2.8) is the last version with files here, and it needs a Hub with the reader under [Hub API](#for-developers). For the current version on another system, [build it](#for-developers).
 
 | Device | File |
 | --- | --- |
@@ -79,19 +88,19 @@ For the **GitHub macOS download**, move the app to Applications, then run this o
 xattr -cr "/Applications/OpenCodex Bar.app"
 ```
 
-**Gujo for macOS:** Right-click the menu bar icon and choose **Check for Updates…**. Approve the matching code in your browser to enable automatic checks. Gujo grants an account-wide device key, not a product-only key. GUJO OpenCodex Bar stores it in Keychain, separately from your OpenCodex Read Key. To revoke it, choose **Gujo Update Account… → Sign Out**. The GitHub download has no Gujo updater.
+**Gujo for macOS:** Right-click the menu bar icon and choose **Check for Updates…**. Approve the matching code in your browser to enable automatic checks. Gujo grants an account-wide device key, not a product-only key. GUJO OpenCodex Bar stores it in Keychain, separately from the key of your OpenCodex. To revoke it, choose **Gujo Update Account… → Sign Out**. The GitHub download has no Gujo updater.
 
 On **Windows**, if SmartScreen warns, choose **More info → Run anyway**.
 
 ## Connect
 
-On first launch a setup window appears. Enter your OpenCodex address and Read Key.
+On first launch a setup window appears. With OpenCodex on the same computer it says **Connected**, and you go on. If not, it says in one sentence what is missing: OpenCodex itself, the right address or the key. Once OpenCodex runs, the window connects by itself.
 
-Or click **Copy Prompt** and paste it into Claude Code or Codex, and the agent fills them in for you.
+Or click **Copy Prompt** and paste it into Claude Code or Codex, and the agent does the setup for you.
 
 <img src="docs/screenshots/onboarding.png" alt="Setup window with AI Agent and Manual setup tabs" width="420" />
 
-On a phone, enter them under **⚙ Settings**. `127.0.0.1` will not work there.
+On a phone, enter the address and the Read Key of a [Hub with the reader](#for-developers) under **⚙ Settings**. `127.0.0.1` will not work there.
 
 ## Disclaimer
 
@@ -113,7 +122,8 @@ The app binary is also a CLI. With no arguments it opens the app; with a command
 # macOS path shown. Linux: `opencodex-bar`, Windows: `opencodex-bar.exe`
 BIN="/Applications/OpenCodex Bar.app/Contents/MacOS/opencodex-bar"
 
-"$BIN" setup --hub "https://opencodex.example.com" --read-key "your-read-key" --json
+"$BIN" setup --hub http://127.0.0.1:10100 --json
+ssh other-computer cat .opencodex/admin-api-token | "$BIN" setup --hub "https://opencodex.example.com" --read-key - --json
 "$BIN" status --json
 "$BIN" doctor --json
 "$BIN" switch --provider anthropic --suffix a1b2 --json
@@ -137,7 +147,7 @@ Exit codes: `0` success, `1` failure, `64` wrong usage.
 | `setup` option | Meaning |
 | --- | --- |
 | `--hub <URL>` | OpenCodex address |
-| `--read-key <KEY>` | Read Key |
+| `--read-key <KEY>` | Only for OpenCodex on another computer: its admin token, or the Read Key of a Hub with the reader. `-` reads it from standard input, so that it stands in no command line |
 | `--cf-id <ID>`, `--cf-secret <SECRET>` | Cloudflare Access service token |
 | `--sops-file <PATH>`, `--sops-key-file <PATH>` | Read the credentials from a SOPS-encrypted file instead of saving a Read Key |
 | `--client-base <URL>`, `--client-key-command <CMD>` | Address of OpenCodex for Claude Code on this computer, and the command that prints its key. Only needed to connect a Claude Code that was never connected. |
@@ -145,16 +155,20 @@ Exit codes: `0` success, `1` failure, `64` wrong usage.
 | `--lang <auto\|en\|ko>` | Interface language |
 | `--interval <seconds>` | Refresh interval, 15 or more |
 | `--dry-run` | Test without saving |
-| `--no-test` | Save without testing |
+| `--no-test` | Save without testing. Not for an admin token: only the test tells it from a Read Key |
 
-Settings are saved to `opencodex-bar/config.json` in your user config directory, readable only by you.
+Settings are saved to `opencodex-bar/config.json` in your user config directory, readable only by you. An admin token is never written there.
 
 </details>
 
 <details>
 <summary><b>Hub API</b></summary>
 
-The app calls these endpoints, all with the Read Key in the `x-opencodex-hub-accounts-key` header, and after a reading that failed OpenCodex's own `GET /healthz`, without a key.
+A plain OpenCodex is read by the addresses of its own dashboard, with the admin token in the `x-opencodex-api-key` header: `/api/oauth/accounts`, `/api/codex-auth/accounts`, `/api/codex-auth/active` and `/api/provider-quotas`. A switch is a `PUT` to `/api/oauth/accounts/active` or `/api/codex-auth/active`. The code is in `src-tauri/src/plain.rs`.
+
+A Hub can have a reader in front of OpenCodex that tells more and takes a Read Key, which opens only this. The app finds out by itself: an address that answers `/v1/hub-accounts` has the reader. The Models tab, the coupons, and signing an account in, pausing and ordering it from the app need this reader; without it they stay on OpenCodex's own pages.
+
+The reader has these endpoints, all with the Read Key in the `x-opencodex-hub-accounts-key` header. After a reading that failed the app also asks OpenCodex's own `GET /healthz`, without a key.
 
 - `GET /v1/hub-accounts` returns `{ "schemaVersion": 1, "providers": { ... } }`. The refresh button and **Refresh quotas** in the menu add `?refresh=1`, asking the Hub to read the providers again rather than answer from what it holds; the regular poll never does. A Hub that ignores the parameter still works. An optional `readAt` (milliseconds) is the time of the values; a document that still comes after 45 seconds counts as no new answer. Without it the app takes its own clock.
 - `POST /v1/hub-accounts/switch` takes `{ "provider": "...", "idSuffix": "...." }`.
@@ -194,7 +208,7 @@ When a reading fails (no connection, a timeout, a 5xx), the last values stay and
 <details>
 <summary><b>Same words and rules as OpenCodex</b></summary>
 
-The popover shows an account with the used share, the states and the words of OpenCodex's own account list. The colours are the app's own: a bar has the colour of its provider and turns grey when the account cannot go on. The words are generated from OpenCodex's source into `ui/public/locales/opencodex.*.json`. Take them again before a release:
+The popover shows an account with the used share, the states and the words of OpenCodex's own account list. The colours are the app's own: a bar has the colour of its provider and turns grey when the account cannot go on. In the list of providers a red X on an empty bar is an expired sign-in. The words are generated from OpenCodex's source into `ui/public/locales/opencodex.*.json`. Take them again before a release:
 
 ```bash
 bun run words            # from the latest OpenCodex release, or name a tag
