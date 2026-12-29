@@ -41,7 +41,7 @@
           <rect x=".75" y=".75" width="62.5" height="62.5" rx="13.7" fill="none" stroke="rgba(255,255,255,.13)" stroke-width="1.5" />
         </svg>
         <h1 class="ob-title" data-i18n="app.title">GUJO OpenCodex Bar</h1>
-        <p class="ob-tagline" data-i18n="onboarding.tagline">Hub quotas and account switching, right in your menu bar.</p>
+        <p class="ob-tagline" data-i18n="onboarding.tagline">OpenCodex quotas and account switching, right in your menu bar.</p>
         <label class="ob-consent">
           <input id="chk-consent" type="checkbox" />
           <span class="ob-consent-box" aria-hidden="true"></span>
@@ -54,7 +54,7 @@
     <section class="ob-step" data-step="2" hidden>
       <div class="ob-body">
         <div class="ob-step2-head">
-          <h1 class="ob-heading" data-i18n="onboarding.connectTitle">Connect to Your Hub</h1>
+          <h1 class="ob-heading" data-i18n="onboarding.connectTitle">Connect OpenCodex</h1>
           <div class="ob-seg" role="tablist">
             <button id="tab-agent" type="button" role="tab" aria-selected="true" data-mode="agent" data-i18n="onboarding.modeAgent">AI Agent Setup</button>
             <button id="tab-manual" type="button" role="tab" aria-selected="false" data-mode="manual" data-i18n="onboarding.modeManual">Manual Setup</button>
@@ -75,13 +75,13 @@
         </div>
 
         <div id="pane-manual" class="ob-pane" hidden>
-          <label class="ob-label" for="ob-hub" data-i18n="onboarding.labelHubUrl">Hub URL</label>
+          <label class="ob-label" for="ob-hub" data-i18n="onboarding.labelHubUrl">Address of OpenCodex</label>
           <div class="ob-field">
             <input id="ob-hub" type="url" class="ob-input" placeholder="https://opencodex.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
             <button id="btn-local-preset" class="ob-inline" type="button" data-i18n="onboarding.localBtn" data-i18n-title="settings.localPreset">Local</button>
           </div>
 
-          <label class="ob-label" for="ob-read-key" data-i18n="onboarding.labelReadKey">Read Key</label>
+          <label class="ob-label" for="ob-read-key" data-i18n="onboarding.labelReadKey">Key (only for OpenCodex on another computer)</label>
           <input id="ob-read-key" type="password" class="ob-input" autocomplete="off" spellcheck="false" />
 
           <button id="btn-cf-toggle" class="ob-disclosure" type="button" aria-expanded="false" aria-controls="ob-cf-fields">
@@ -102,6 +102,7 @@
       <footer class="ob-foot">
         <button class="ob-text" type="button" data-go="1" data-i18n="onboarding.back">← Back</button>
         <span class="ob-foot-end">
+          <button id="btn-get" class="ob-text" type="button" hidden data-i18n="way.get">Get OpenCodex ↗</button>
           <button id="btn-skip" class="ob-text" type="button" data-i18n="onboarding.skip">Skip</button>
           <button id="btn-connect" class="ob-primary" type="button" hidden></button>
         </span>

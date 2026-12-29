@@ -7,6 +7,8 @@ mod gap;
 #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
 mod gujo;
 mod hub;
+mod keychain;
+mod plain;
 mod plan_dates;
 #[cfg(desktop)]
 mod profiles;
@@ -364,7 +366,6 @@ async fn reload_config_and_refresh(
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     let cfg = load_config();
-    let creds = resolve_creds(&cfg);
     {
         let mut guard = state.lock().await;
         if guard.config.hub_base != cfg.hub_base {
@@ -372,7 +373,7 @@ async fn reload_config_and_refresh(
         }
         guard.outdate_running();
         guard.config = cfg.clone();
-        guard.creds = creds.clone();
+        guard.creds = resolve_creds(&cfg);
     }
     #[cfg(desktop)]
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
@@ -380,11 +381,7 @@ async fn reload_config_and_refresh(
             let _ = tray.set_menu(Some(menu));
         }
     }
-    let snap = if creds.is_some() {
-        Some(refresh_inner(&app, &state, false, Duration::ZERO).await)
-    } else {
-        None
-    };
+    let snap = refresh_inner(&app, &state, false, Duration::ZERO).await;
     let exe_path = std::env::current_exe()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|_| "opencodex-bar".to_string());
@@ -520,6 +517,7 @@ async fn update_config(
     state: State<'_, AppState>,
     mut config: AppConfig,
 ) -> Result<HubSnapshot, String> {
+    plain::settle_key(&mut config, true).await?;
     save_from_window(&mut config)?;
     {
         let mut guard = state.lock().await;
@@ -1030,8 +1028,8 @@ pub fn run() {
                     })
                     .build(app)?;
 
-                // First-run onboarding: if not yet completed and no credentials exist, open dedicated native onboarding window.
-                if !cfg.onboarding_completed && resolve_creds(&cfg).is_none() {
+                // First-run onboarding: if not yet completed and nobody set the credentials, open dedicated native onboarding window.
+                if !cfg.onboarding_completed && !resolve_creds(&cfg).is_some_and(|creds| !plain::is_plain(&creds)) {
                     if let Some(win) = app.get_webview_window("onboarding") {
                         let _ = win.center();
                         let _ = win.show();

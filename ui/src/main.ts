@@ -2,7 +2,7 @@ import { accountActs, pause } from "./accountActs";
 import { renderCoupons, ticketCount } from "./couponPane";
 import { ticketLines } from "./coupons";
 import { TICKET_SVG, bar, byId, el, providerIcon, redraw, tabStop } from "./dom";
-import { getLocale, setLocale, t, translateBackendError } from "./i18n";
+import { NO_OPENCODEX, getLocale, setLocale, setupError, t, translateBackendError } from "./i18n";
 import {
   DEFAULT_HUB,
   DEFAULT_PINNED,
@@ -27,6 +27,7 @@ import {
   canSwitchTo,
   gapLine,
   isBlocked,
+  isPlain,
   isOldReading,
   isUnread,
   mayBePaid,
@@ -37,6 +38,7 @@ import {
   rowFigure,
 } from "./state";
 import {
+  OPENCODEX_SITE,
   getState,
   onSnapshotUpdated,
   openDashboard,
@@ -345,10 +347,11 @@ function hubBanner(snap: HubSnapshot): HTMLElement | null {
   }
   const [line, ...rest] = reason.split(/(?<=\.)\s/);
   const more = rest.join(" ");
-  if (error === "err:no_auth_key") return badBanner(line, more);
-  const open = el("button", "way", t("way.open"));
+  const isMissing = error === NO_OPENCODEX;
+  if (setupError(error) && !isMissing) return badBanner(line, more);
+  const open = el("button", "way", t(isMissing ? "way.get" : "way.open"));
   open.type = "button";
-  open.onclick = () => openExternalUrl(`${hubBaseUrl()}/`).catch(() => {});
+  open.onclick = () => openExternalUrl(isMissing ? OPENCODEX_SITE : `${hubBaseUrl()}/`).catch(() => {});
   return badBanner(line, more, open);
 }
 
@@ -465,7 +468,7 @@ function renderTabs(): void {
     models: modelsMark(currentSnapshot),
     coupons: tickets ? el("span", "cnt", String(tickets)) : null,
   };
-  const tabs = (["accounts", "programs", "models", "coupons"] as const).filter((name) => name !== "programs" || programs().length);
+  const tabs = (["accounts", "programs", "models", "coupons"] as const).filter((name) => (name !== "programs" || programs().length) && (name !== "models" || !isPlain(currentSnapshot)));
   list.replaceChildren(
     ...tabs.map((name, i) => {
       const on = name === tab;
@@ -487,6 +490,7 @@ function renderTabs(): void {
 }
 
 function renderMain(): void {
+  if (tab === "models" && isPlain(currentSnapshot)) tab = "accounts";
   const views: Record<Tab, string> = { accounts: "view-main", programs: "view-programs", models: "view-models", coupons: "view-coupons" };
   for (const [name, id] of Object.entries(views)) byId<HTMLElement>(id).classList.toggle("hidden", settingsOpen || name !== tab);
   byId<HTMLElement>("view-settings").classList.toggle("hidden", !settingsOpen);
@@ -612,10 +616,10 @@ byId<HTMLButtonElement>("btn-save-settings").onclick = async () => {
   msg.textContent = t("settings.testing");
   try {
     currentSnapshot = await updateConfig(nextCfg);
-    currentConfig = nextCfg;
-    msg.textContent = currentSnapshot.error
-      ? t("settings.errorPrefix", { err: translateBackendError(currentSnapshot.error) })
-      : t("settings.savedOk");
+    // A key that the Keychain took is no longer in the settings.
+    currentConfig = (await getState()).config ?? nextCfg;
+    byId<HTMLInputElement>("inp-read-key").value = currentConfig.readKey || "";
+    msg.textContent = currentSnapshot.error ? translateBackendError(currentSnapshot.error) : t("settings.savedOk");
     renderMain();
   } catch (e) {
     msg.textContent = translateBackendError(e);

@@ -399,7 +399,7 @@ body[data-step="3"] .ob-progress li:nth-child(-n + 3) { background: var(--ink); 
   border-radius: 50%;
   background: var(--track);
 }
-.ob-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-status-text { min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
 .ob-status[data-state="busy"] { color: var(--text); }
 .ob-status[data-state="busy"] .ob-status-dot { background: var(--busy); animation: ob-pulse 1s ease-in-out infinite; }
 .ob-status[data-state="done"] { color: var(--ok); }

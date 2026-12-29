@@ -55,12 +55,21 @@
 
 ## 시작하기 전에
 
-- 실행 중인 오픈코덱스와 그 주소, **Read Key**가 필요합니다.
-- 공식 오픈코덱스만으로는 동작하지 않습니다. 추가로 필요한 기능은 영어 README의 [Hub API](README.md#for-developers) 항목에 있습니다.
+[오픈코덱스](https://opencodex.me)를 설치하고 거기에 계정을 로그인해 두세요. [macOS·Windows·Linux용 앱](https://github.com/lidge-jun/opencodex/releases/latest)을 받거나, 터미널에서 다음을 실행하면 됩니다.
+
+```bash
+npm install -g --allow-scripts=bun @bitkyc08/opencodex
+ocx start
+```
+
+- **오픈코덱스가 같은 컴퓨터에 있으면** 입력할 것이 없습니다. 오픈코덱스가 그 컴퓨터의 프로그램들을 위해 만들어 둔 키 파일 `~/.opencodex/admin-api-token`을 앱이 필요할 때 읽습니다. 사본을 남기지 않으며, macOS 권한 요청도 나오지 않습니다.
+- **오픈코덱스가 다른 컴퓨터에 있으면** 그 주소와, 그 컴퓨터에 있는 같은 파일의 내용이 필요합니다. 이 키로는 그 오픈코덱스의 모든 설정을 바꿀 수 있으므로, 앱은 키를 Mac의 키체인에만 보관하고 파일에는 쓰지 않습니다.
+
+Google Antigravity 계정의 사용량은 그 계정을 쓰는 동안에만 표시됩니다. 쓰지 않는 계정의 사용량을 물으면 구글이 계정을 막을 수 있어, 오픈코덱스가 묻지 않습니다.
 
 ## 설치
 
-[최신 릴리스](https://github.com/dalsoop/opencodex-bar/releases/latest)에서 내려받으세요.
+macOS용 앱은 Gujo에서 설치하며, 업데이트도 Gujo가 맡습니다. 여기에 파일이 있는 마지막 버전은 [0.2.8](https://github.com/dalsoop/opencodex-bar/releases/tag/v0.2.8)이고, 이 버전에는 영어 README의 [Hub API](README.md#for-developers) 항목에 있는 리더를 갖춘 허브가 필요합니다. 다른 시스템에서 최신 버전을 쓰려면 [직접 빌드](README.md#for-developers)하세요.
 
 | 기기 | 파일 |
 | --- | --- |
@@ -79,19 +88,19 @@ macOS에서 앱 이름은 **GUJO OpenCodex Bar**로 표시됩니다. 기존 설�
 xattr -cr "/Applications/OpenCodex Bar.app"
 ```
 
-**Gujo에서 설치한 macOS용 앱:** 메뉴 막대 아이콘을 우클릭하고 **업데이트 확인…**을 선택하세요. 브라우저에서 같은 코드를 확인하고 승인하면 자동으로 업데이트를 확인합니다. Gujo가 발급하는 기기 키는 이 상품뿐 아니라 계정 전체에 적용됩니다. 앱은 이 키를 오픈코덱스 Read Key와 별도로 키체인에 저장합니다. 키를 폐기하려면 **Gujo 업데이트 계정… → 로그아웃**을 선택하세요. GitHub 배포본에는 Gujo 업데이트 기능이 없습니다.
+**Gujo에서 설치한 macOS용 앱:** 메뉴 막대 아이콘을 우클릭하고 **업데이트 확인…**을 선택하세요. 브라우저에서 같은 코드를 확인하고 승인하면 자동으로 업데이트를 확인합니다. Gujo가 발급하는 기기 키는 이 상품뿐 아니라 계정 전체에 적용됩니다. 앱은 이 키를 오픈코덱스의 키와 별도로 키체인에 저장합니다. 키를 폐기하려면 **Gujo 업데이트 계정… → 로그아웃**을 선택하세요. GitHub 배포본에는 Gujo 업데이트 기능이 없습니다.
 
 **Windows**에서 SmartScreen 경고가 나오면 **추가 정보 → 실행**을 누르세요.
 
 ## 연결하기
 
-처음 실행하면 설정 창이 나타납니다. 오픈코덱스 주소와 Read Key를 입력하세요.
+처음 실행하면 설정 창이 나타납니다. 같은 컴퓨터에 오픈코덱스가 있으면 **연결 성공**이라고 나오고, 그대로 다음으로 넘어가면 됩니다. 그렇지 않으면 오픈코덱스, 주소, 키 가운데 무엇이 빠졌는지 한 문장으로 알려 줍니다. 오픈코덱스를 켜면 창이 저절로 연결됩니다.
 
-**프롬프트 복사**를 눌러 Claude Code나 Codex에 붙여 넣으면, 에이전트가 대신 입력해 줍니다.
+**프롬프트 복사**를 눌러 Claude Code나 Codex에 붙여 넣으면, 에이전트가 대신 설정해 줍니다.
 
 <img src="docs/screenshots/onboarding.png" alt="에이전트 자동 설정 탭과 수동 설정 탭이 있는 설정 창" width="420" />
 
-휴대전화에서는 **⚙ 설정**에 입력합니다. 이때 `127.0.0.1` 주소는 쓸 수 없습니다.
+휴대전화에서는 [리더를 갖춘 허브](README.md#for-developers)의 주소와 Read Key를 **⚙ 설정**에 입력합니다. 이때 `127.0.0.1` 주소는 쓸 수 없습니다.
 
 ## 주의사항
 

@@ -3,6 +3,7 @@ use crate::hub::{
     config_path, fetch_hub_snapshot, load_config, resolve_creds, save_config, switch_hub_account,
     AppConfig,
 };
+use crate::plain::settle_key;
 use serde_json::{json, Value};
 
 const EXIT_OK: i32 = 0;
@@ -30,8 +31,10 @@ COMMANDS:
   help                           Show this message
 
 SETUP OPTIONS:
-  --hub <URL>                    Hub base URL (e.g. http://127.0.0.1:10100)
-  --read-key <KEY>               Hub Read Key (never printed in output)
+  --hub <URL>                    Address of OpenCodex (on this computer http://127.0.0.1:10100)
+  --read-key <KEY>               Only for OpenCodex on another computer: the content of its
+                                 ~/.opencodex/admin-api-token (kept in the Keychain), or the
+                                 Read Key of a Hub. `-` reads it from standard input. Never printed.
   --cf-id <ID>                   Cloudflare Access Client ID (optional)
   --cf-secret <SECRET>           Cloudflare Access Client Secret (optional)
   --sops-file <PATH>             SOPS-encrypted credentials file, used when no Read Key is saved
@@ -215,6 +218,7 @@ pub fn maybe_run_cli() -> Option<i32> {
                         Err(code) => return Some(code),
                     },
                     "--read-key" => match take_opt(rest, &mut i) {
+                        Ok(v) if v == "-" => cfg.read_key = std::io::read_to_string(std::io::stdin()).unwrap_or_default().trim().to_string(),
                         Ok(v) => cfg.read_key = v.trim().to_string(),
                         Err(code) => return Some(code),
                     },
@@ -304,7 +308,13 @@ pub fn maybe_run_cli() -> Option<i32> {
                         return Some(EXIT_FAIL);
                     }
                 };
-                let creds = resolve_creds(&cfg);
+                let creds = match rt.block_on(settle_key(&mut cfg, !dry_run)) {
+                    Ok(proven) => proven.or_else(|| resolve_creds(&cfg)),
+                    Err(e) => {
+                        emit(&json!({ "ok": false, "saved": false, "error": e }), json_mode);
+                        return Some(EXIT_FAIL);
+                    }
+                };
                 let snap = rt.block_on(fetch_hub_snapshot(&cfg, creds.as_ref(), false));
                 auth_source = snap.auth_source;
                 accounts_found = snap.providers.values().map(|v| v.len()).sum();
@@ -312,6 +322,12 @@ pub fn maybe_run_cli() -> Option<i32> {
                     test_ok = false;
                     test_error = Some(err);
                 }
+            }
+
+            // Only the test tells an admin token from a Read Key, and the settings file never holds one.
+            if no_test && cfg.read_key.starts_with("ocx_admin_") {
+                eprintln!("--no-test cannot save the admin token of an OpenCodex: leave it out");
+                return Some(EXIT_USAGE);
             }
 
             let mut saved = false;
@@ -412,7 +428,7 @@ pub fn maybe_run_cli() -> Option<i32> {
                 "title": if cfg_exists { "config.json exists" } else { "config.json not created yet" },
                 "checkKind": "structural",
                 "detail": cfg_p.to_string_lossy(),
-                "remedy": if cfg_exists { Value::Null } else { json!("Run `opencodex-bar setup --hub <URL> --read-key <KEY> --json`") }
+                "remedy": if cfg_exists { Value::Null } else { json!("Run `opencodex-bar setup --hub http://127.0.0.1:10100 --json`, or with the address of another computer and --read-key") }
             }));
 
             let cfg = load_config();
@@ -424,7 +440,7 @@ pub fn maybe_run_cli() -> Option<i32> {
                 "title": if has_creds { "Hub credentials resolved" } else { "Missing Hub credentials" },
                 "checkKind": "structural",
                 "detail": creds.as_ref().map(|c| c.source.clone()).unwrap_or_else(|| "none".into()),
-                "remedy": if has_creds { Value::Null } else { json!("Provide --read-key, or --sops-file and --sops-key-file, via `opencodex-bar setup`") }
+                "remedy": if has_creds { Value::Null } else { json!("Start OpenCodex on this computer (https://opencodex.me), or give the key of one on another computer with `opencodex-bar setup --hub <URL> --read-key -`") }
             }));
 
             let mut has_fail = !has_creds;
@@ -439,7 +455,7 @@ pub fn maybe_run_cli() -> Option<i32> {
                             "title": "Hub request failed",
                             "checkKind": "behavioral",
                             "detail": err,
-                            "remedy": "Check --hub URL, Read Key, and Cloudflare Access headers"
+                            "remedy": "Check that OpenCodex runs, its address (--hub) and, for another computer, its key (--read-key)"
                         }));
                     } else {
                         let total: usize = snap.providers.values().map(|v| v.len()).sum();

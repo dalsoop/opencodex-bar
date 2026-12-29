@@ -49,6 +49,7 @@ function plainTickets(account: HubAccount): Ticket[] | null {
 /** The tickets of an account that have not expired; null when they could not be read. */
 function heldTickets(account: HubAccount): Ticket[] | null {
   const read = account.tickets;
+  if (read?.state === "notAsked") return [];
   const items = read ? (read.state === "read" ? (read.items ?? []) : null) : plainTickets(account);
   return items && items.filter((ticket) => !ticket.endsAt || ticket.endsAt > Date.now());
 }
@@ -80,6 +81,11 @@ export function allTickets(snapshot: HubSnapshot | null): { held: HeldTicket[]; 
 export function ticketLines(account: HubAccount, provider: ProviderId): TicketLine[] {
   const unread = UNREAD[provider];
   if (!unread) return [];
+  if (account.tickets?.state === "notAsked") {
+    // opencodex itself tells only how many a Codex account has.
+    const count = account.quota?.resetCredits;
+    return count ? [{ text: t("coupon.short", { what: "", count }).trim(), have: true }] : [];
+  }
   const coming = heldTickets(account);
   if (!coming) return [{ text: t(unread), have: false }];
   if (!coming.length) return [{ text: t("coupon.zero"), have: false }];

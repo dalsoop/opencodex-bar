@@ -3,7 +3,7 @@ import { byId, el, providerIcon, redraw } from "./dom";
 import { t } from "./i18n";
 import { askActs, box, button, forgetProblem, oneLine, problemBox, run, undoMap, type Host } from "./parts";
 import { clock, displayName, getProviderDef } from "./providers";
-import { figure } from "./state";
+import { figure, isPlain } from "./state";
 import { changeClient, clientStates } from "./tauri";
 import { withTip } from "./tip";
 import type { ClientId, ClientState, ClientWish, HubSnapshot, Route } from "./types";
@@ -224,7 +224,7 @@ function drawPrograms(host: Host, root: HTMLElement): void {
     box(
       "under",
       state.route === "opencodex" ? button("way", t("prog.accounts", { name: getProviderDef(accounts).name }), "accounts", () => host.showAccounts(accounts)) : null,
-      button("way", t("prog.models"), "models", () => host.showModels())
+      isPlain(host.snapshot()) ? null : button("way", t("prog.models"), "models", () => host.showModels())
     ),
   ];
   root.append(...parts.filter((part) => part !== null));

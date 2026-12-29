@@ -145,6 +145,9 @@ export function openForAccount(provider: ProviderId, account: Pick<HubAccount, "
   return window.__TAURI__.core.invoke<void>("open_for_account", args).catch(() => openExternalUrl(url));
 }
 
+/** Where a person gets OpenCodex. */
+export const OPENCODEX_SITE = "https://opencodex.me";
+
 export function openExternalUrl(url: string): Promise<void> {
   return window.__TAURI__.opener.openUrl(url);
 }

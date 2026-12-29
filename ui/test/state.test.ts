@@ -172,6 +172,14 @@ test("a gap says since when the accounts are missing, and that opencodex is off 
   expect([null, gap(null, []), gap("late", []), gap(null)].map(isUnread)).toEqual([true, true, false, false]);
 });
 
+test("a connection that a person can repair says how, without a code or an address of the request", () => {
+  const codes = ["no_auth_key", "key_refused", "key_not_kept", "not_opencodex", "no_opencodex", "connect:opencodex_off", "connect:error sending request for url (http://127.0.0.1:9/x)"];
+  const said = codes.map((code) => translateBackendError(`err:${code}`));
+  expect(new Set(said).size).toBe(codes.length);
+  for (const sentence of said) expect(sentence).not.toMatch(/err[:.]|error|127\.0\.0\.1:9/);
+  expect(translateBackendError("err:no_opencodex")).toBe("이 컴퓨터에 OpenCodex가 없습니다. opencodex.me에서 받아 켜면 저절로 연결됩니다.");
+});
+
 test("every window that opencodex reports has a row", () => {
   // The document of the Hub's reader for recorded answers of opencodex with invented accounts.
   const providers = recorded.providers as unknown as Record<string, HubAccount[]>;

@@ -124,6 +124,7 @@ export function readingNote(account: HubAccount): string {
     const key = `pws.quotaFailure.${quotaFailure}`;
     return [t("reading.failed", { reason: t(key) === key ? t("reading.noReason") : t(key) }), last].filter(Boolean).join(" ");
   }
+  if (!measured && account.readOnlyInUse) return t("reading.onlyInUse");
   if (!measured) return t(account.flag === "ok" ? "pws.quotaUnavailable" : "reading.none");
   return last;
 }
@@ -164,6 +165,9 @@ export function providerNotice(prov: ProviderDef, snapshot: HubSnapshot, account
   const used = Math.round(usable[0]?.usedPercent ?? 0);
   return accounts.length > 1 && usable.length === 1 && used >= NEAR_LIMIT ? t("notice.lastOne", { name: prov.name, used }) : "";
 }
+
+/** Read without our reader: opencodex itself says nothing about its models here. */
+export const isPlain = (snapshot: HubSnapshot | null): boolean => ["opencodex", "keychain"].includes(snapshot?.authSource ?? "");
 
 /** Nothing has been read yet, and that is not worth a word yet. */
 export const isUnread = (snapshot: HubSnapshot | null): boolean =>

@@ -52,9 +52,9 @@ export interface Ticket {
   useRequiresLimit?: boolean;
 }
 
-/** Reset tickets, as the provider answered or did not ("failed"). */
+/** Reset tickets, as the provider answered or did not ("failed"); "notAsked" by an opencodex without our reader. */
 export interface Tickets {
-  state: "read" | "failed";
+  state: "read" | "failed" | "notAsked";
   items?: Ticket[];
 }
 
@@ -92,6 +92,8 @@ export interface HubAccount {
   paused?: boolean;
   /** Why the Hub could not read the quota the last time. */
   quotaFailure?: string | null;
+  /** The provider is asked for the usage of the account in use only, and this one is not in use. */
+  readOnlyInUse?: boolean;
   quota?: AccountQuota | null;
   flag: AccountFlag;
   usable: boolean;

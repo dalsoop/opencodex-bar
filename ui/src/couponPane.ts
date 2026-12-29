@@ -4,7 +4,7 @@ import { t } from "./i18n";
 import { planPageButton } from "./planDateLine";
 import { accountDates, dayAhead, dayText, planDateMark, planDateText } from "./planDates";
 import { countdown, displayName, getProviderDef } from "./providers";
-import { figure, isBlocked } from "./state";
+import { figure, isBlocked, isPlain } from "./state";
 import { withTip } from "./tip";
 import type { HubAccount, HubSnapshot, ProviderId } from "./types";
 
@@ -70,7 +70,8 @@ export function renderCoupons(
     });
     if (held.length) root.append(list);
     const read = Object.keys(snapshot?.providers ?? {}).length > 0;
-    if (!held.length) root.append(el("div", "empty", t(!snapshot ? "pws.accountsLoading" : read ? "coupon.none" : "pws.accountsLoadFailed")));
+    const none = isPlain(snapshot) ? "coupon.notAsked" : "coupon.none";
+    if (!held.length) root.append(el("div", "empty", t(!snapshot ? "pws.accountsLoading" : read ? none : "pws.accountsLoadFailed")));
     if (unread.length) {
       const line = el("p", "note pad ell", t("coupon.unread", { names: unread.join(", ") }));
       line.title = line.textContent ?? "";
