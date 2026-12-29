@@ -32,6 +32,9 @@ interface TauriGlobal {
   opener: {
     openUrl(url: string): Promise<void>;
   };
+  window: {
+    getCurrentWindow(): { setTitle(title: string): Promise<void> };
+  };
 }
 
 declare global {
@@ -150,4 +153,9 @@ export const OPENCODEX_SITE = "https://opencodex.me";
 
 export function openExternalUrl(url: string): Promise<void> {
   return window.__TAURI__.opener.openUrl(url);
+}
+
+/** What stands in the bar of this window. Only the setup's window has one. */
+export function setWindowTitle(title: string): Promise<void> {
+  return window.__TAURI__.window.getCurrentWindow().setTitle(title);
 }

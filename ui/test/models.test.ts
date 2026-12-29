@@ -37,7 +37,7 @@ test("the providers keep the Hub's order, and the combos come after them", () =>
 test("the search takes words of the model and of its provider", () => {
   expect(list.filter((r) => found(r, "claude 5-5")).map((r) => r.id)).toEqual(["claude-opus-5-5"]);
   expect(list.filter((r) => found(r, "Codex")).map((r) => r.id)).toEqual(["gpt-6.3-astra"]);
-  expect(list.filter((r) => found(r, "콤보")).length).toBe(2);
+  expect(list.filter((r) => found(r, "릴레이")).length).toBe(2);
   expect(list.every((r) => found(r, ""))).toBe(true);
 });
 
@@ -68,7 +68,7 @@ test("the row says which program it answers now, and who uses it", () => {
   const mapped = { ...snap, modelMap: { entries: {}, bar: { from: "*", to: "ocx-claude-native--gpt-6.3-astra", at: 1 } } };
   expect(answersNow(mapped, both, list[0]).map((s) => s.client)).toEqual(["claude", "codex"]);
   const used = row("toy", "toy-1", { used: { requests: 5, by: [{ name: "Claude Code", requests: 3 }, { name: null, requests: 2 }] }, in: ["combo:pair", "subagent", "tierModels", "modelMap"] });
-  expect(usersOf(used)).toEqual(["Claude Code", "알 수 없는 프로그램", "콤보 pair", "서브에이전트", "허브 설정"]);
+  expect(usersOf(used)).toEqual(["Claude Code", "알 수 없는 프로그램", "릴레이·별명 pair", "서브에이전트", "허브 설정"]);
   expect([inUse(used), inUse(row("toy", "a")), inUse(row("toy", "a", { in: ["subagent"] })), inUse({ provider: "toy", id: "a", on: true })]).toEqual([true, false, true, false]);
 });
 

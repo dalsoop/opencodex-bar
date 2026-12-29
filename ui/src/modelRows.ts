@@ -12,8 +12,8 @@ export type Where = ClientId | "all";
 
 export const rowKey = (row: { provider: ProviderId; id: string }): string => `${row.provider}/${row.id}`;
 
-/** Combos stand among the providers, as on opencodex's page. */
-export const groupName = (provider: ProviderId): string => (provider === "combo" ? t("models.tab.combos") : getProviderDef(provider).name);
+/** Combos stand among the providers, as on opencodex's page, under a name that says what they are. */
+export const groupName = (provider: ProviderId): string => (provider === "combo" ? t("models.custom") : getProviderDef(provider).name);
 
 export interface Group {
   provider: ProviderId;
@@ -52,7 +52,7 @@ export const turned = (before: ModelList | null, now: ModelList | null): ModelSw
 /** Who asked for the model lately, or which setting of the Hub names it. Empty when nobody does. */
 export function usersOf(row: ListedModel): string[] {
   const settings = (row.in ?? []).map((name) => {
-    if (name.startsWith("combo:")) return `${t("models.tab.combos")} ${name.slice("combo:".length)}`;
+    if (name.startsWith("combo:")) return `${t("models.custom")} ${name.slice("combo:".length)}`;
     return t(name === "subagent" ? "use.subagent" : "use.setting");
   });
   return [...new Set([...(row.used?.by ?? []).map((by) => by.name ?? t("use.unknown")), ...settings])];

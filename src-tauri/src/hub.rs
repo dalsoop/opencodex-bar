@@ -1,5 +1,5 @@
 use crate::gap::Trouble;
-use crate::plain;
+use crate::{plain, plain_models};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -762,20 +762,34 @@ fn model_list_url(cfg: &AppConfig) -> String {
 
 /// Every model of the Hub with its switch, as the Hub's reader gives it.
 pub async fn read_model_list(cfg: &AppConfig, creds: &ResolvedCreds) -> Result<serde_json::Value, String> {
-    read_hub(&model_list_url(cfg), creds).await
+    if plain::is_plain(creds) {
+        return plain_models::read(cfg, creds).await;
+    }
+    let read = read_hub(&model_list_url(cfg), creds).await;
+    match (&read, plain::creds(cfg)) {
+        (Err(e), Some(own)) if plain::NO_READER.contains(&e.as_str()) => plain_models::read(cfg, &own).await,
+        _ => read,
+    }
 }
 
 /// Sends the switches that a person pressed, or `undo` as the Hub gave it. The answer is the list as it stands then; with
 /// an `error` in it when only a part went through.
 pub async fn change_model_list(cfg: &AppConfig, creds: &ResolvedCreds, wish: &serde_json::Value) -> Result<serde_json::Value, String> {
+    if plain::is_plain(creds) {
+        return plain_models::change(cfg, creds, wish).await;
+    }
     let req = hub_request(creds, reqwest::Method::POST, &model_list_url(cfg))?.timeout(CHANGE_TIMEOUT).json(wish);
     let resp = req.send().await.map_err(|e| format!("err:connect:{e}"))?;
-    let status = resp.status();
+    let status = resp.status().as_u16();
     let body: serde_json::Value = resp.json().await.unwrap_or_default();
     if body["models"].is_array() {
         return Ok(body);
     }
-    Err(format!("err:model_list:{}:{}", status.as_u16(), body["error"].as_str().unwrap_or_default()))
+    // The reader names its reason; without one it is not there.
+    match (body["error"].as_str(), plain::creds(cfg)) {
+        (None, Some(own)) if [401, 404].contains(&status) => plain_models::change(cfg, &own, wish).await,
+        (reason, _) => Err(format!("err:model_list:{status}:{}", reason.unwrap_or_default())),
+    }
 }
 
 /// opencodex's pools of windows with a name of their own (`QUOTA_POOLS`), by the label of their 5-hour window.

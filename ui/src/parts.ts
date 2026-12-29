@@ -1,6 +1,7 @@
 import { mapChange } from "./connection";
-import { el } from "./dom";
+import { bar, el } from "./dom";
 import { t, translateBackendError } from "./i18n";
+import { accountWindows, quotaTone } from "./providers";
 import { changeModelMap } from "./tauri";
 import { withTip } from "./tip";
 import type { HubAccount, HubSnapshot, ProviderId } from "./types";
@@ -81,6 +82,24 @@ export function problemBox(): HTMLElement | null {
   const said = box("notice", el("span", "", problem));
   said.setAttribute("role", "alert");
   return said;
+}
+
+/** The sign of a lost sign-in, and of nothing else. */
+export function cross(): HTMLElement {
+  const mark = el("i", "cross");
+  mark.setAttribute("aria-hidden", "true");
+  mark.innerHTML = '<svg viewBox="0 0 8 8"><path d="M1.1 1.1l5.8 5.8M6.9 1.1l-5.8 5.8"/></svg>';
+  return mark;
+}
+
+/** An account's meters, one for each of its windows. An unknown quota is an empty track, a lost sign-in one with the X on it. */
+export function accountBars(account: HubAccount): HTMLElement {
+  const windows = accountWindows(account);
+  const cell = el("div", "ri-acc");
+  if (account.flag === "reauth") cell.append(bar(0, "off"), cross());
+  else if (!windows.length) cell.append(bar(0, "off"));
+  else cell.append(...windows.map((w) => bar(w.used, quotaTone(account, w.used))));
+  return cell;
 }
 
 /** A button that keeps the keyboard's place when the pane is drawn again. */

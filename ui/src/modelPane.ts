@@ -21,6 +21,8 @@ import {
   type Group,
   type Where,
 } from "./modelRows";
+import { customOf, type OnLine } from "./onModels";
+import { customBadge, drawOn } from "./onPane";
 import { askActs, box, button, forgetProblem, isBusy, oneLine, problemBox, run, sayProblem, undoMap, type Host } from "./parts";
 import { changeProgram, doneBox, programs } from "./programs";
 import { clock } from "./providers";
@@ -33,6 +35,10 @@ let unread = "";
 /** The providers whose models are unfolded; at first the one that answers now. */
 let unfolded: Set<ProviderId> | null = null;
 let filter: Filter = "all";
+/** Every model that opencodex lists, or what is switched on. The one chosen last comes back with the window. */
+type View = "all" | "on";
+const VIEW_KEY = "models.view";
+let view: View = readView();
 let query = "";
 /** Switched since the filter was set: such a row stays under the pointer, also when the filter would hide it now. */
 const touched = new Set<string>();
@@ -46,9 +52,29 @@ let changing: ProviderId | null = null;
 /** The model that is asked about, for whom it shall answer, and in place of which other one. */
 let ask: { key: string; where: Where; from: string } | null = null;
 
+/** A window without a store of its own begins with the whole list. */
+function readView(): View {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "on" ? "on" : "all";
+  } catch {
+    return "all";
+  }
+}
+
+function chooseView(chosen: View): void {
+  view = chosen;
+  try {
+    localStorage.setItem(VIEW_KEY, chosen);
+  } catch {
+    // Then it lasts as long as the window.
+  }
+}
+
 const rows = (): ListedModel[] => (list?.models ?? []).map((row) => ({ ...row, on: wanted.get(rowKey(row))?.on ?? row.on }));
-const shownRows = (): ListedModel[] =>
-  rows().filter((row) => found(row, query) && (filter === "all" || row.on === (filter === "on") || touched.has(rowKey(row))));
+const shownRows = (): ListedModel[] => {
+  const which = view === "on" ? "on" : filter;
+  return rows().filter((row) => found(row, query) && (which === "all" || row.on === (which === "on") || touched.has(rowKey(row))));
+};
 
 export async function readModels(): Promise<void> {
   // An older answer must not turn a switch back that was pressed since.
@@ -112,11 +138,13 @@ async function sendWanted(host: Host): Promise<void> {
   }
 }
 
-function toggle(host: Host, row: ListedModel): void {
-  const { provider, id } = row;
+/** Turns one model, or a model together with its variants. */
+function toggle(host: Host, on: boolean, turnedRows: readonly ListedModel[]): void {
   forgetProblem();
-  touched.add(rowKey(row));
-  wanted.set(rowKey(row), { provider, id, on: !row.on });
+  for (const row of turnedRows) {
+    touched.add(rowKey(row));
+    wanted.set(rowKey(row), { provider: row.provider, id: row.id, on });
+  }
   sending ??= sendWanted(host).finally(() => (sending = null));
   host.redraw();
 }
@@ -253,7 +281,7 @@ function modelRow(host: Host, row: ListedModel): HTMLElement[] {
   const now = answersNow(snap, programs(), row).map((state) => el("span", "badge", PROGRAMS[state.client].name));
   const used = inUse(row) ? el("span", "used", t("models.inUse")) : null;
   if (used) used.title = usersOf(row).join(" · ");
-  const line = box(row.on ? "mr" : "mr off", name, pick, ...now, used, switchButton(host, row.on, rowName(row), `on-${key}`, () => toggle(host, row)));
+  const line = box(row.on ? "mr" : "mr off", name, pick, ...now, customBadge(customOf(snap, row)), used, switchButton(host, row.on, rowName(row), `on-${key}`, () => toggle(host, !row.on, [row])));
   line.dataset.provider = row.provider;
   return ask?.key === key && choices.length ? [line, askBox(host, row, choices)] : [line];
 }
@@ -306,8 +334,13 @@ function drawList(host: Host, body: HTMLElement): void {
   const shown = shownRows();
   if (list && !unfolded) unfolded = firstUnfolded(host.snapshot(), rows());
   redraw(body, () => {
-    const why = !list ? (unread ? unreadText(host) : t("models.loading")) : shown.length ? "" : t("dash.modelsNoResults");
+    const none = t(view === "on" && !query ? "on.none" : "dash.modelsNoResults");
+    const why = !list ? (unread ? unreadText(host) : t("models.loading")) : shown.length ? "" : none;
     if (why) return void body.append(el("p", "empty", why));
+    if (view === "on") {
+      const flip = ({ key, on, name, rows: behind }: OnLine): HTMLElement => switchButton(host, on, name, `on-${key}`, () => toggle(host, !on, behind));
+      return drawOn(host, body, shown, flip);
+    }
     const groups = groupsOf(shown);
     body.style.setProperty("--groups", String(groups.length));
     groups.forEach((group, i) => {
@@ -350,18 +383,25 @@ function tools(host: Host): HTMLElement {
   search.setAttribute("aria-label", search.placeholder);
   search.value = query;
   search.oninput = () => show(host, () => (query = search.value.trim()));
-  return box("tools", search, el("div", "seg"));
+  return box("tools", el("div", "seg views"), search, el("div", "seg filter"));
 }
 
-function drawFilter(host: Host, group: HTMLElement): void {
-  const words = { all: "usage.range.all", on: "anthropicPool.on", off: "anthropicPool.off" } as const;
+/** A choice of a few, one of them pressed. */
+function segment<T extends string>(host: Host, group: HTMLElement, key: string, words: Readonly<Record<T, string>>, chosen: T, choose: (which: T) => void): void {
   redraw(group, () => {
-    for (const which of ["all", "on", "off"] as const) {
-      const node = button(filter === which ? "on" : "", t(words[which]), `filter-${which}`, () => show(host, () => (filter = which)));
-      node.setAttribute("aria-pressed", String(filter === which));
+    for (const which of Object.keys(words) as T[]) {
+      const node = button(chosen === which ? "on" : "", t(words[which]), `${key}-${which}`, () => show(host, () => choose(which)));
+      node.setAttribute("aria-pressed", String(chosen === which));
       group.append(node);
     }
   });
+}
+
+function drawTools(host: Host, toolbar: HTMLElement): void {
+  segment(host, toolbar.querySelector<HTMLElement>(".views")!, "view", { all: "models.viewAll", on: "models.viewOn" }, view, chooseView);
+  const which = toolbar.querySelector<HTMLElement>(".filter")!;
+  which.hidden = view === "on";
+  segment(host, which, "filter", { all: "usage.range.all", on: "anthropicPool.on", off: "anthropicPool.off" }, filter, (chosen) => (filter = chosen));
 }
 
 export function renderModels(host: Host): void {
@@ -373,7 +413,7 @@ export function renderModels(host: Host): void {
   }
   const [head, toolbar, models, foot] = [...root.children] as HTMLElement[];
   redraw(head, () => head.append(...top(host).filter((part) => part !== null)));
-  drawFilter(host, toolbar.querySelector<HTMLElement>(".seg")!);
+  drawTools(host, toolbar);
   drawList(host, models);
   redraw(foot, () => foot.append(...[newModels(host), button("way", t("way.look"), "page", () => host.openModelsPage())].filter((part) => part !== null)));
 }

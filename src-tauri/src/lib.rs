@@ -9,6 +9,7 @@ mod gujo;
 mod hub;
 mod keychain;
 mod plain;
+mod plain_models;
 mod plan_dates;
 #[cfg(desktop)]
 mod profiles;
