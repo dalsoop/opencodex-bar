@@ -1073,6 +1073,10 @@ pub fn run() {
                 let by_person = !in_background && start::is_no_login_item();
                 #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
                 let by_person = !gujo::updated_without_window() && by_person;
+                #[cfg(target_os = "macos")]
+                if !by_person {
+                    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                }
 
                 #[cfg(all(target_os = "macos", feature = "gujo-sparkle"))]
                 gujo::setup(resolve_lang(&cfg.language));
@@ -1179,9 +1183,9 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running GUJO OpenCodex Bar");
-    // Before it runs: the icon is in the Dock until then.
+    // Before it runs: the icon is in the Dock until then, and at a person's start it would go and come again within a second.
     #[cfg(target_os = "macos")]
-    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    app.set_activation_policy(if in_background { tauri::ActivationPolicy::Accessory } else { tauri::ActivationPolicy::Regular });
     app.run(|_app, _event| {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = _event {
