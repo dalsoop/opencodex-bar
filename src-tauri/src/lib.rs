@@ -302,6 +302,13 @@ fn windows_sentence(windows: &[(Window, f64, Option<i64>)], back_at: Option<i64>
     }
 }
 
+/// Whether the icon is drawn faded: what it shows was read once and may have changed since. Before the first reading
+/// there is nothing to fade, and the grey of an empty slot would hardly be seen.
+#[cfg(desktop)]
+fn is_stale(snap: Option<&HubSnapshot>) -> bool {
+    snap.is_some_and(|s| s.trouble.is_some() && !s.providers.is_empty())
+}
+
 #[cfg(desktop)]
 fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
     let mut slots = Vec::new();
@@ -341,8 +348,7 @@ fn update_tray(app: &AppHandle, cfg: &AppConfig, snap: Option<&HubSnapshot>) {
         }
         slots.push(BarSlot { shares: windows.iter().map(|(_, used, _)| *used).collect(), usable: active.is_none_or(|a| a.usable), needs_reauth: blocked == Some(Flag::Reauth), usable_count: usable, brand_rgb: brand_rgb(pid) });
     }
-    let stale = snap.is_none_or(|s| s.trouble.is_some() || (s.error.is_some() && s.providers.is_empty()));
-    let img = render_tray_image(&slots, stale);
+    let img = render_tray_image(&slots, is_stale(snap));
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let _ = tray.set_icon(Some(img));
         let tooltip = if tip_parts.is_empty() {
@@ -1093,7 +1099,7 @@ pub fn run() {
                         brand_rgb: brand_rgb(p),
                     })
                     .collect();
-                let init_img = render_tray_image(&init_slots, true);
+                let init_img = render_tray_image(&init_slots, is_stale(None));
 
                 let state_menu = shared_setup.clone();
                 let _tray = TrayIconBuilder::with_id(TRAY_ID)
@@ -1225,6 +1231,15 @@ mod reading_tests {
         // A refresh that failed leaves the way free for the poll that did not.
         let ends = [(1, true, "refresh", Some("err:http:502")), (2, false, "poll", None)];
         assert_eq!(shown(&mut state(2), &ends), ["refresh", "poll"]);
+    }
+
+    #[test]
+    fn only_values_that_were_read_once_can_be_out_of_date() {
+        let known = |trouble| HubSnapshot { providers: [("openai".to_string(), Vec::new())].into(), trouble, ..Default::default() };
+        // No reading yet, and first ones that failed: nothing is there to fade.
+        let nothing = |trouble| HubSnapshot { trouble, ..read("", Some("err:connect:refused")) };
+        assert_eq!([None, Some(&nothing(None)), Some(&nothing(Some(Trouble::Off)))].map(is_stale), [false; 3]);
+        assert_eq!([None, Some(Trouble::Late), Some(Trouble::Off)].map(|t| is_stale(Some(&known(t)))), [false, true, true]);
     }
 
     #[test]
