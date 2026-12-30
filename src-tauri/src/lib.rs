@@ -649,7 +649,7 @@ async fn close_onboarding(app: AppHandle) -> Result<(), String> {
     }
     // The setup stood in the place of the window that a person's start opens.
     #[cfg(target_os = "macos")]
-    open_window(&app).map_err(|e| e.to_string())?;
+    open_window(&app, bring_forward).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -895,12 +895,18 @@ const WINDOWS: [&str; 3] = ["window", "onboarding", "dashboard"];
 /// finds it again behind other windows.
 #[cfg(desktop)]
 fn bring_forward(win: &tauri::WebviewWindow) {
+    put_up(win);
+    let _ = win.set_focus();
+}
+
+/// Shows a window and leaves the front to the app that has it.
+#[cfg(desktop)]
+fn put_up(win: &tauri::WebviewWindow) {
     #[cfg(target_os = "macos")]
     let _ = win.app_handle().set_activation_policy(tauri::ActivationPolicy::Regular);
     // `set_focus` does nothing to a minimized window.
     let _ = win.unminimize();
     let _ = win.show();
-    let _ = win.set_focus();
 }
 
 /// Out of the Dock again once no other window is open than the one that closes.
@@ -915,7 +921,7 @@ fn leave_dock(app: &AppHandle, closing: &str) {
 /// The popover's page in a window of its own, for a person who starts the app and may not see its menu bar icon: macOS
 /// hides the icons that have no room.
 #[cfg(target_os = "macos")]
-fn open_window(app: &AppHandle) -> tauri::Result<()> {
+fn open_window(app: &AppHandle, show: fn(&tauri::WebviewWindow)) -> tauri::Result<()> {
     if let Some(pop) = app.get_webview_window("popover") {
         let _ = pop.hide();
     }
@@ -929,9 +935,10 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
             .resizable(false)
             .maximizable(false)
             .center()
+            .focused(false)
             .build()?,
     };
-    bring_forward(&win);
+    show(&win);
     Ok(())
 }
 
@@ -945,7 +952,7 @@ fn started_again(app: AppHandle) {
             state.config.onboarding_completed || state.snapshot.as_ref().is_some_and(|s| !s.providers.is_empty())
         };
         if is_set_up {
-            open_window(&app).map_err(|e| e.to_string())
+            open_window(&app, bring_forward).map_err(|e| e.to_string())
         } else {
             open_onboarding(app).await
         }
@@ -1026,7 +1033,7 @@ pub fn run() {
         }
     });
 
-    // Otherwise every start takes the front, also one at login. A window that opens brings the app forward itself.
+    // Otherwise every start takes the front, also one at login.
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(false);
 
@@ -1137,16 +1144,20 @@ pub fn run() {
                     .build(app)?;
 
                 if by_person {
+                    #[cfg(target_os = "macos")]
+                    let show = if start::is_in_front() { bring_forward } else { put_up };
+                    #[cfg(not(target_os = "macos"))]
+                    let show = bring_forward;
                     // Not yet set up, and nobody gave a key another way.
                     let is_new = !cfg.onboarding_completed && !resolve_creds(&cfg).is_some_and(|creds| !plain::is_plain(&creds));
                     if is_new {
                         if let Some(win) = app.get_webview_window("onboarding") {
                             let _ = win.center();
-                            bring_forward(&win);
+                            show(&win);
                         }
                     } else {
                         #[cfg(target_os = "macos")]
-                        open_window(app.handle())?;
+                        open_window(app.handle(), show)?;
                     }
                 }
             }
@@ -1168,7 +1179,7 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running GUJO OpenCodex Bar");
-    // Before it runs: otherwise every start puts the icon into the Dock for a moment.
+    // Before it runs: the icon is in the Dock until then.
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
     app.run(|_app, _event| {
@@ -1176,6 +1187,9 @@ pub fn run() {
         if let tauri::RunEvent::Reopen { .. } = _event {
             if start::wants_front() {
                 started_again(_app.clone());
+            } else {
+                // macOS puts the icon into the Dock at every second start.
+                leave_dock(_app, "");
             }
         }
     });

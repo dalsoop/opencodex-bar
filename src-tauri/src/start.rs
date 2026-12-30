@@ -2,12 +2,13 @@
 //! What cannot be told counts as a person's: a missing window is worse than one too many.
 use objc2::{class, msg_send, runtime::AnyObject};
 
-/// The one trace of a start in the background: `open -g` itself leaves none. The login item and the updates pass it.
+/// The mark of a start that is to show no window. A login item passes `background`, a program that starts the app again
+/// after an update `update`.
 const MARK: &str = "GUJO_START";
 
 /// Takes the mark away, so that no program this app starts inherits it. Call it before any other thread runs.
 pub fn take_background_mark() -> bool {
-    let marked = std::env::var(MARK).is_ok_and(|value| value == "background");
+    let marked = std::env::var(MARK).is_ok_and(|value| ["background", "update"].contains(&value.as_str()));
     std::env::remove_var(MARK);
     marked
 }
@@ -26,8 +27,14 @@ pub fn wants_front() -> bool {
     let Some(event) = current_event(b"rapp") else { return true };
     // SAFETY: a descriptor's `booleanValue` is a Boolean, one byte, and no BOOL.
     let byte = |value: &AnyObject| -> u8 { unsafe { msg_send![value, booleanValue] } };
-    // SAFETY: the delegate runs on the main thread.
-    parameter(event, b"aapd").map(byte).is_some_and(|b| b != 0) || unsafe {
+    parameter(event, b"aapd").map(byte).is_some_and(|b| b != 0) || is_in_front()
+}
+
+/// The app has the front. macOS gives it to an app that a person starts, before the app has a window, and not to one that a
+/// program starts with `open -g`. An app marked `LSUIElement` never gets it at a start, so this one has no such mark.
+pub fn is_in_front() -> bool {
+    // SAFETY: asked on the main thread, from the delegate's calls.
+    unsafe {
         let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
         msg_send![app, isActive]
     }
@@ -63,8 +70,10 @@ mod tests {
 
     #[test]
     fn the_mark_is_read_once_and_a_start_without_a_trace_is_a_persons() {
-        std::env::set_var(MARK, "background");
-        assert_eq!((take_background_mark(), take_background_mark()), (true, false));
+        for mark in ["background", "update"] {
+            std::env::set_var(MARK, mark);
+            assert_eq!((take_background_mark(), take_background_mark()), (true, false));
+        }
         std::env::set_var(MARK, "window");
         assert!(!take_background_mark());
         assert!(is_no_login_item() && wants_front());
