@@ -1239,7 +1239,35 @@ mod reading_tests {
         // No reading yet, and first ones that failed: nothing is there to fade.
         let nothing = |trouble| HubSnapshot { trouble, ..read("", Some("err:connect:refused")) };
         assert_eq!([None, Some(&nothing(None)), Some(&nothing(Some(Trouble::Off)))].map(is_stale), [false; 3]);
-        assert_eq!([None, Some(Trouble::Late), Some(Trouble::Off)].map(|t| is_stale(Some(&known(t)))), [false, true, true]);
+        assert_eq!([None, Some(Trouble::Late), Some(Trouble::Off), Some(Trouble::Error)].map(|t| is_stale(Some(&known(t)))), [false, true, true, true]);
+    }
+
+    #[test]
+    fn the_icon_fades_only_after_a_good_reading_and_not_for_a_new_hub() {
+        let start = Instant::now();
+        let mut state = state(0);
+        let faded = |state: &mut SharedState, secs, error: Option<&str>, off| {
+            state.started += 1;
+            let mut snap = read(&format!("at {secs}"), error);
+            if error.is_none() {
+                snap.providers.insert("openai".into(), Vec::new());
+            }
+            is_stale(Some(&state.settle(state.started, false, snap, off, start + Duration::from_secs(secs)).0))
+        };
+        // Nothing was read yet, however long and in whatever way the readings fail.
+        assert!(!faded(&mut state, 0, Some("err:connect:refused"), true));
+        assert!(!faded(&mut state, 130, Some("err:connect:refused"), true));
+        assert!(!faded(&mut state, 140, Some("err:http:401"), false));
+        // A good reading, one miss, a long gap, a refusal, a good reading again.
+        assert!(!faded(&mut state, 150, None, false));
+        assert!(!faded(&mut state, 210, Some("err:http:502"), false));
+        assert!(faded(&mut state, 340, Some("err:http:503"), false));
+        assert!(faded(&mut state, 350, Some("err:http:401"), false));
+        assert!(!faded(&mut state, 360, None, false));
+        // Another hub: what the last one said is gone.
+        state.snapshot = None;
+        state.outdate_running();
+        assert!(!faded(&mut state, 370, Some("err:http:401"), false));
     }
 
     #[test]
