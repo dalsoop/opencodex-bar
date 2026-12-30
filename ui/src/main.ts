@@ -39,13 +39,14 @@ import {
 } from "./state";
 import {
   OPENCODEX_SITE,
+  fitWindow,
   getState,
+  isOwnWindow,
   onSnapshotUpdated,
   openDashboard,
   openExternalUrl,
   openOnboarding,
   refreshNow,
-  resizePopover,
   switchAccount,
   togglePin,
   updateConfig,
@@ -79,8 +80,8 @@ function fitHeight(): void {
   requestAnimationFrame(() => {
     const shell = document.getElementById("shell");
     if (!shell) return;
-    const h = Math.ceil(shell.getBoundingClientRect().height) + 2;
-    resizePopover(h).catch(() => {});
+    const h = Math.ceil(shell.getBoundingClientRect().height) + (isOwnWindow() ? 0 : 2);
+    fitWindow(h).catch(() => {});
   });
 }
 
@@ -666,6 +667,7 @@ function countOn(): void {
 }
 
 async function init(): Promise<void> {
+  document.documentElement.classList.toggle("own-window", isOwnWindow());
   document.querySelectorAll("button").forEach(tabStop);
   // Listening comes first: the app's own first reading may end at any moment.
   await onSnapshotUpdated((snap) => {

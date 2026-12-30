@@ -47,6 +47,7 @@ static BOOL enclosure(NSURL *url) {
     return [url.absoluteString rangeOfString:pattern options:NSRegularExpressionSearch].length > 0;
 }
 
+static NSString *const UpdatedWithoutWindow = @"GujoUpdatedWithoutWindow";
 #define L(en, ko) (self.device.korean ? (ko) : (en))
 @interface OCBGujoUpdates : NSObject
 @property(nonatomic, strong) id<OCBController> controller;
@@ -122,6 +123,12 @@ static BOOL enclosure(NSURL *url) {
     [request setValue:allowed ? self.device.authorization : nil forHTTPHeaderField:@"Authorization"];
 }
 
+// The start after this opens no window unless one was open: only then is the app in the Dock.
+- (void)updaterWillRelaunchApplication:(id)updater {
+    BOOL open = NSApp.activationPolicy == NSApplicationActivationPolicyRegular;
+    [NSUserDefaults.standardUserDefaults setObject:open ? nil : NSDate.date forKey:UpdatedWithoutWindow];
+}
+
 - (void)updater:(id)updater didFinishLoadingAppcast:(id)appcast {
     self.verification++; // a successful feed supersedes an older diagnostic request
 }
@@ -171,6 +178,15 @@ bool ocb_gujo_setup(bool korean) {
         return true;
     }
     return false;
+}
+
+bool ocb_gujo_updated_without_window(void) {
+    NSUserDefaults *kept = NSUserDefaults.standardUserDefaults;
+    NSDate *at = [kept objectForKey:UpdatedWithoutWindow];
+    [kept removeObjectForKey:UpdatedWithoutWindow];
+    // An update that did not come through must not keep the window away at a person's next start.
+    NSTimeInterval ago = [at isKindOfClass:NSDate.class] ? -at.timeIntervalSinceNow : -1;
+    return ago >= 0 && ago < 300;
 }
 
 void ocb_gujo_action(bool account, bool korean) {

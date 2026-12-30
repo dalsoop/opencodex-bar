@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capabilities for GUJO OpenCodex Bar popover",
-  "windows": ["popover", "onboarding"],
+  "description": "Default capabilities for GUJO OpenCodex Bar's popover and window",
+  "windows": ["popover", "window", "onboarding"],
   "permissions": [
     "core:default",
     "opener:default"
