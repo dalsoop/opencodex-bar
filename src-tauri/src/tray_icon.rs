@@ -266,6 +266,14 @@ mod tests {
         assert_eq!([1, 0].map(|usable| slot_look(&slot(&[5.0], false, usable))), [('1', MUTED), ('0', MUTED)]);
     }
 
+    /// On a fresh Mac the icon is grey zeros over empty meters. Faded, they were hardly seen on a coloured menu bar.
+    #[test]
+    fn an_empty_slot_is_drawn_in_full_grey_and_only_an_outdated_one_is_faded() {
+        let full = |stale| render_tray_image(&[slot(&[], true, 0)], stale).rgba().chunks(4).filter(|p| **p == [MUTED.0, MUTED.1, MUTED.2, 255]).count();
+        assert!(full(false) > 0);
+        assert_eq!(full(true), 0);
+    }
+
     #[test]
     fn a_lost_sign_in_is_a_red_x_over_an_empty_meter_and_nothing_else_is_red() {
         let lost = |usable_count| BarSlot { needs_reauth: true, ..slot(&[100.0], false, usable_count) };
